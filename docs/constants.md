@@ -398,16 +398,18 @@ Every numeric constant cenfuse decides with, as the code states it: module, name
 | `TE_DERIVED_FRAC` | `0.5` | a call's main family with most array bp inside LTR retrotransposons: flag te_derived |  |
 | `TE_ALPHA` | `1e-3` | core significance: binomial tail x (L / core length) < 0.001 (conventional level) |  |
 | `TE_CONTRA_ALPHA` | `0.01` | a core contradicts a call if the clade marks it more at P <= 0.01 (conventional) |  |
-| `TE_SPECIFIC_FOLD` | `10.0` | a lineage other than CRM may decide only at >= 10-fold enrichment in its cores, and no core, CRM's included, may overrule a confident call or a satellite family below it on its chromosome. Measured on 42 polyploids whose best marker is not CRM, against 0.11's FASTA-only calls (an independent line, no truth): cores within 1 Mb of the call, median 0.30 at <= 10-fold, 0.75 above |  |
+| `TE_SPECIFIC_FOLD` | `10.0` | a lineage other than CRM may decide only at >= 10-fold enrichment in its cores, and no core, CRM's included, may overrule a confident call or a satellite family below it on its chromosome (since 0.19.1 a family whose own clusters fail the one-per-chromosome test excepted). Measured on 42 polyploids whose best marker is not CRM, against 0.11's FASTA-only calls (an independent line, no truth): cores within 1 Mb of the call, median 0.30 at <= 10-fold, 0.75 above |  |
 | `TE_MAJOR_SHARE` | `0.5` | a core of a lineage other than CRM is strong where it holds most of the signature's elements on its chromosome (majority rule): the rest of them say the locus is not unique there |  |
 | `TE_SEED_MIN_CORES` | `3` | a CRM seed needs this many cores: fewer leave a chromosome under 2 others to learn from |  |
 | `TE_RECRUIT_MIN` | `5` | elements of a family on the other chromosomes: fewer cannot reach P <= 1e-3 at a core share of a few percent (0.05^5 = 3e-7, before the Bonferroni correction) |  |
+| `TE_RECRUIT_FOLD` | `4.0` | and at least this many times the cores' share of its copies inside them: with thousands of copies a family a little denser around centromeres passes P alone (maize NAM, 0.19.2: Retand and Tekay families at 1.4-3.0-fold outnumbered the CRM families, 5.4-54-fold, and widened the cores 5-fold) |  |
 | `TE_RECRUIT_ROUNDS` | `5` | recruitment repeats until its significant cores stop changing, this many rounds at most (a bound on the time: the development genomes settle within 3) |  |
 | `TE_POOLED_BREADTH` | `0.05` | a pooled family's core P on more than half of the chromosomes, each by itself: conventional level (its concentration is broad, not the work of a few chromosomes, as Fisher's P alone could be) |  |
 | `TE_POOLED_MIN_CORES` | `3` | a family seeded by its pooled concentration needs this many significant cores to recruit from, as a CRM seed (TE_SEED_MIN_CORES) |  |
 | `TE_PEAK_SHARE` | `0.5` | a second density peak of the signature's elements on a chromosome is comparable to the highest when at least half as high (the half-maximum convention of te.core) |  |
 | `TE_AGE_ALPHA` | `0.01` | copies younger at a comparable peak than at the highest: one-sided Mann-Whitney at this level (the LTR line's level for overruling a call, TE_CONTRA_ALPHA; cenfuse.ageline) |  |
 | `TE_AGE_MIN` | `3` | dated copies needed at each peak (as the three insertions that make an LTR core, TE_MIN_SITES) |  |
+| `TE_YOUNG_SHARE` | `0.10` | young copies: the youngest tenth of the signature's dated copies over the genome (ties at the cut in); their core on a chromosome is its young core. Copies insert into the active centromere, so the youngest mark where it is now (in an exploratory analysis of the 26 maize NAM genomes, future.md #85, the densest 1-Mb window of each chromosome's youngest 2-20% of CRM copies by K2P_T lay within 1 Mb of CENH3 on 229-231 of 242 chromosomes, against 210 for the 0.19.2 call) |  |
 | `TE_PEAK_MAX` | `8` | density peaks of one chromosome examined (more than any genome's real clusters) |  |
 | `TANDEM_FRAC` | `0.5` | a satellite is tandem: a family with neither the majority of its array bp inside de novo tandem repeats (seeds) nor the majority of its hit bp in whole units is a dispersed (interspersed) repeat annotated as chains of partial hits (majority rule) |  |
 | `LOCUS_FOLD` | `2.0` | heuristic (as the Hi-C engine's HUB_FOLD): a non-tandem family whose main cluster is less than twice as dense as the family's average along the chromosome is spread along it, not concentrated at a locus. T2T mammal interspersed families: 1.1-1.3; plant TE-derived centromeric arrays (Coffea, Glycine CRM-derived): 2.5-3.4; satellites >= 15 | heuristic |
@@ -522,6 +524,7 @@ Every numeric constant cenfuse decides with, as the code states it: module, name
 | `lu_max_unit` | `30000` | longest long-unit period = LU_MAX_UNIT |  |
 | `lu_min_ident` | `0.8` | min self-alignment identity for long-unit arrays: the divergence minimap2 asm20 aligns through |  |
 | `contig_end_bp` | `10000` | borrowed genomes: a call this close to a contig end is flagged contig_end (bp) |  |
+| `young_move` | `True` | a usable young core of a strong core moves the call there (young_core); False reports it only (young_core_elsewhere) = TE_YOUNG_MOVE |  |
 | `hor_ident` | `0.97` | cd-hit-est identity for monomer variant classes = SAME_VARIANT_IDENT |  |
 | `hor_min_cov` | `0.9` | only whole monomers enter the HOR search = FULL_MONOMER_COV |  |
 | `hor_max_len` | `200` | longest HOR unit searched, in monomers (runtime bound) |  |

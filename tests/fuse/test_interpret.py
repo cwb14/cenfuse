@@ -152,6 +152,72 @@ def test_satellite_engine_flags():
                                                    ctx()), flag
 
 
+def test_young_core_sentences():
+    """The young-core move names the clade; whether it left an array is not always known (one inside the young core is not
+    recorded), so its basis never says 'no satellite call'. A usable young core the call does not follow
+    (young_core_elsewhere: flags only, report only) is named after the call's own basis."""
+    kw = dict(seq_flags="young_core", seq_evidence="retrotransposon", te_clade="CRM")
+    assert it.basis(row(**kw), ctx()) == "CRM retrotransposon core; the youngest CRM copies moved the call to their own cluster"
+    b = it.basis(row(seq_flags="te_concordant,young_core_elsewhere", te_clade="Athila"), ctx())
+    assert b.startswith("satellite g_sat01_171") and b.endswith("; the youngest Athila copies cluster away from the call")
+    assert "youngest" not in it.basis(row(seq_flags="te_concordant", te_clade="CRM"), ctx())
+
+
+def test_a_young_core_move_states_the_young_counts():
+    """A moved call is the young core, not the core of all the signature's copies: the basis gives the two counts of the
+    young test, young copies in the young core and in the call it compared (te_young_call): the array it replaced
+    (seq_overruled_*), or the core call that had replaced the array (te_start-te_end). Never the whole core's count as if
+    it lay in the call, and never a count without the call it was counted in."""
+    full = dict(seq_evidence="retrotransposon", te_clade="CRM", te_core_elements=300, te_chrom_elements=320,
+                te_start=14_000_001, te_end=15_000_000)
+    b = it.basis(row(seq_flags="satellite_away_from_core", **full), ctx())
+    assert b.startswith("CRM retrotransposon core, 300 of its 320 elements here")              # a core call: as before
+    kw = dict(full, seq_flags="young_core", te_young_elements=40, te_young_call_elements=1, te_young_call="array",
+              seq_overruled_start=10_000_001, seq_overruled_end=10_060_000)
+    b = it.basis(row(**kw), ctx())
+    assert b == ("CRM retrotransposon core; the youngest CRM copies, 40 here against 1 in the array it replaced "
+                 "(10.00-10.06 Mb), moved the call to their own cluster")
+    b = it.basis(row(**dict(kw, te_young_call_elements=0, te_young_call="core")), ctx())
+    assert b == ("CRM retrotransposon core; the youngest CRM copies, 40 here against 0 in the core call it replaced "
+                 "(14.00-15.00 Mb), moved the call to their own cluster")
+    b = it.basis(row(**dict(kw, te_young_call=".")), ctx())          # the call it compared unknown: its count is not given
+    assert b == "CRM retrotransposon core; the youngest CRM copies, 40 here, moved the call to their own cluster"
+    assert "300" not in b
+
+
+@pytest.mark.parametrize("missing", ["absent", ".", float("nan"), -1])
+def test_missing_young_counts_are_never_a_number(missing):
+    """The young counts missing from the final table ('.', as te_core_elements; NaN when read back by pandas; absent in a
+    table made before the columns existed; -1 where a reader's missing value leaked): the sentence names the move without
+    a count, never '-1 here'."""
+    kw = dict(seq_evidence="retrotransposon", te_clade="CRM", te_core_elements=300, te_chrom_elements=320,
+              te_start=14_000_001, te_end=15_000_000, seq_flags="young_core", seq_overruled_start=10_000_001,
+              seq_overruled_end=10_060_000)
+    young = dict(te_young_elements=40, te_young_call_elements=1, te_young_call="array")
+    r = row(**kw) if missing == "absent" else row(**kw, **{k: (missing if k != "te_young_call" else v)
+                                                          for k, v in young.items()})
+    assert it.basis(r, ctx()) == "CRM retrotransposon core; the youngest CRM copies moved the call to their own cluster"
+    if missing != "absent":                                 # one count missing: the other alone, or none
+        b = it.basis(row(**kw, **dict(young, te_young_call_elements=missing)), ctx())
+        assert b == "CRM retrotransposon core; the youngest CRM copies, 40 here, moved the call to their own cluster"
+        b = it.basis(row(**kw, **dict(young, te_young_elements=missing)), ctx())
+        assert b == "CRM retrotransposon core; the youngest CRM copies moved the call to their own cluster"
+
+
+def test_the_te_line_of_a_young_core_call_is_its_young_core():
+    """Where the young copies placed the sequence call (young_core), the LTR line's place is the young core
+    (sat.te.te_place): a caveat that the line lies elsewhere names the young core's interval, not the core of all the
+    copies."""
+    kw = dict(call_source="hic", relation="offset", confidence="medium", start=30_000_001, end=30_250_000, support="hic",
+              against="te", seq_evidence="retrotransposon", seq_start=10_000_001, seq_end=10_400_000,
+              seq_flags="young_core", te_clade="CRM", te_start=29_000_001, te_end=31_000_000, te_young_start=10_000_001,
+              te_young_end=10_400_000)
+    c = it.caveat(row(**kw), ctx())
+    assert "the youngest CRM copies cluster elsewhere (10.00-10.40 Mb)" in c and "29.00" not in c
+    c = it.caveat(row(**dict(kw, seq_flags="satellite_away_from_core")), ctx())     # no young core move: the core
+    assert "the CRM core lies elsewhere (29.00-31.00 Mb)" in c
+
+
 def test_overruled_array_is_named():
     """The three sentences that say a CRM core replaced a satellite array end with where that array was, in the position
     style of this module (1-based table columns -> 'a-b Mb'). Without an interval (a table made before the columns

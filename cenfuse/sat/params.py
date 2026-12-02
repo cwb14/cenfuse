@@ -63,7 +63,8 @@ TE_DERIVED_FRAC = 0.5          # a call's main family with most array bp inside 
 TE_ALPHA = 1e-3                # core significance: binomial tail x (L / core length) < 0.001 (conventional level)
 TE_CONTRA_ALPHA = 0.01         # a core contradicts a call if the clade marks it more at P <= 0.01 (conventional)
 TE_SPECIFIC_FOLD = 10.0        # a lineage other than CRM may decide only at >= 10-fold enrichment in its cores, and no core,
-                               # CRM's included, may overrule a confident call or a satellite family below it on its chromosome.
+                               # CRM's included, may overrule a confident call or a satellite family below it on its chromosome
+                               # (since 0.19.1 a family whose own clusters fail the one-per-chromosome test excepted).
                                # Measured on 42 polyploids whose best marker is not CRM, against 0.11's FASTA-only calls (an
                                # independent line, no truth): cores within 1 Mb of the call, median 0.30 at <= 10-fold, 0.75 above
 TE_MAJOR_SHARE = 0.5           # a core of a lineage other than CRM is strong where it holds most of the signature's elements on
@@ -71,6 +72,9 @@ TE_MAJOR_SHARE = 0.5           # a core of a lineage other than CRM is strong wh
 TE_SEED_MIN_CORES = 3          # a CRM seed needs this many cores: fewer leave a chromosome under 2 others to learn from
 TE_RECRUIT_MIN = 5             # elements of a family on the other chromosomes: fewer cannot reach P <= 1e-3 at a core share of a
                                # few percent (0.05^5 = 3e-7, before the Bonferroni correction)
+TE_RECRUIT_FOLD = 4.0          # and at least this many times the cores' share of its copies inside them: with thousands of copies a
+                               # family a little denser around centromeres passes P alone (maize NAM, 0.19.2: Retand and Tekay
+                               # families at 1.4-3.0-fold outnumbered the CRM families, 5.4-54-fold, and widened the cores 5-fold)
 TE_RECRUIT_ROUNDS = 5          # recruitment repeats until its significant cores stop changing, this many rounds at most (a bound
                                # on the time: the development genomes settle within 3)
 TE_POOLED_BREADTH = 0.05       # a pooled family's core P on more than half of the chromosomes, each by itself: conventional level (its concentration
@@ -82,6 +86,14 @@ TE_PEAK_SHARE = 0.5            # a second density peak of the signature's elemen
 TE_AGE_ALPHA = 0.01            # copies younger at a comparable peak than at the highest: one-sided Mann-Whitney at this level (the LTR
                                # line's level for overruling a call, TE_CONTRA_ALPHA; cenfuse.ageline)
 TE_AGE_MIN = 3                 # dated copies needed at each peak (as the three insertions that make an LTR core, TE_MIN_SITES)
+TE_YOUNG_SHARE = 0.10          # young copies: the youngest tenth of the signature's dated copies over the genome (ties at the cut in);
+                               # their core on a chromosome is its young core. Copies insert into the active centromere, so the
+                               # youngest mark where it is now (in an exploratory analysis of the 26 maize NAM genomes, future.md
+                               # #85, the densest 1-Mb window of each chromosome's youngest 2-20% of CRM copies by K2P_T lay within
+                               # 1 Mb of CENH3 on 229-231 of 242 chromosomes, against 210 for the 0.19.2 call)
+TE_YOUNG_MOVE = True           # a usable young core (significant, premise P <= TE_AGE_ALPHA) of a strong core that the young copies
+                               # mark more than a call disjoint from it moves the call there; False reports it only (flag
+                               # young_core_elsewhere). The default of Params.young_move, a centromeres-stage parameter
 TE_PEAK_MAX = 8                # density peaks of one chromosome examined (more than any genome's real clusters)
 TE_CENTROMERIC_CLADE = "CRM"   # CR chromoviruses (CRM maize, CRR rice, CRB Brassica, CRS sugarcane) are
                                # centromere-specific in plants; other clades are often pericentromeric
@@ -147,6 +159,7 @@ class Params:
     lu_max_unit: int = LU_MAX_UNIT
     lu_min_ident: float = 0.80
     contig_end_bp: int = 10_000
+    young_move: bool = TE_YOUNG_MOVE
     hor_ident: float = SAME_VARIANT_IDENT
     hor_min_cov: float = FULL_MONOMER_COV
     hor_max_len: int = 200
@@ -207,6 +220,8 @@ REASON = {
     "lu_max_unit": "longest long-unit period = LU_MAX_UNIT",
     "lu_min_ident": "min self-alignment identity for long-unit arrays: the divergence minimap2 asm20 aligns through",
     "contig_end_bp": "borrowed genomes: a call this close to a contig end is flagged contig_end (bp)",
+    "young_move": "a usable young core of a strong core moves the call there (young_core); False reports it only "
+                  "(young_core_elsewhere) = TE_YOUNG_MOVE",
     "hor_ident": "cd-hit-est identity for monomer variant classes = SAME_VARIANT_IDENT",
     "hor_min_cov": "only whole monomers enter the HOR search = FULL_MONOMER_COV",
     "hor_max_len": "longest HOR unit searched, in monomers (runtime bound)",

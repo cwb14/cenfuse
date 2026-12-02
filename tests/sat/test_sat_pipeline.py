@@ -77,6 +77,36 @@ def test_classify_from_changes_classify_fingerprint_only(tmp_path):
     assert a.fingerprint("classify") != b.fingerprint("classify")
 
 
+def test_a_folder_of_0_19_2_is_recomputed_from_classify(tmp_path):
+    """0.19.3 adds the young cores (classify: te_signature.tsv) and the young move (centromeres): a folder whose stamps carry
+    results version 0.19.2 from classify on is recomputed from classify, its search stages kept, so a resumed run never keeps
+    0.19.2 calls beside 0.19.3 young cores."""
+    import json
+    from cenfuse.sat.pipeline import Pipeline
+    cdir = _complex(tmp_path, ["a"])
+    pl = Pipeline(cdir, 1, tmp_path / "cache", Params())
+    later = STAGES[STAGES.index("classify"):]
+    for st in STAGES:
+        (pl.work / f"{st}.done").write_text(json.dumps(dict(pl.fingerprint(st), **({"version": "0.19.2"} if st in later else {}))))
+    assert [st for st in STAGES if not pl._same(st)] == later
+    assert Pipeline(cdir, 1, tmp_path / "cache", Params()).force == "classify"
+    assert {st for st in STAGES if (pl.work / f"{st}.done").exists()} == {"seeds", "families", "annotate"}
+
+
+def test_young_move_is_a_centromeres_parameter(tmp_path):
+    """The young move's switch (young_move, TE_YOUNG_MOVE) changes the centromeres stage's key and every later one, never
+    classify's, and params.json records it: a folder made in one mode is not resumed in the other."""
+    import json
+    from cenfuse.sat.pipeline import Pipeline
+    cdir = _complex(tmp_path, ["a"])
+    a = Pipeline(cdir, 1, tmp_path / "cache", Params())
+    b = Pipeline(cdir, 1, tmp_path / "cache", Params(young_move=False))
+    assert "young_move" in STAGE_PARAMS["centromeres"]
+    assert a.fingerprint("classify") == b.fingerprint("classify")
+    assert all(a.fingerprint(s) != b.fingerprint(s) for s in STAGES[STAGES.index("centromeres"):])
+    assert json.loads((b.work / "params.json").read_text())["young_move"] is False
+
+
 def test_many_sequences_warn_unless_borrowed(tmp_path, caplog, monkeypatch):
     from cenfuse.sat.pipeline import Pipeline
     from cenfuse.sat.util import log

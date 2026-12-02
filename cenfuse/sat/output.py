@@ -16,7 +16,8 @@ SUMMARY_COLS = ["chrom", "chrom_len", "cen_start", "cen_end", "cen_len", "eviden
                 "main_family", "main_family_bp", "cen_sat_bp", "sat_fraction", "n_arrays", "largest_array_bp",
                 "n_monomers", "mean_identity", "main_spacing", "hor_monomers", "hor_fraction", "top_tandem_hor", "n_gaps",
                 "gap_bp", "n_genes", "gene_ratio", "other_tandem_bp", "te_clade", "te_core_start", "te_core_end",
-                "te_core_elements", "te_call_elements", "rejected_family", "rejected_start", "rejected_end",
+                "te_core_elements", "te_call_elements", "te_young_start", "te_young_end", "te_young_elements",
+                "te_young_call_elements", "te_young_call", "rejected_family", "rejected_start", "rejected_end",
                 "alt_start", "alt_end", "overruled_start", "overruled_end", "overruled_family"]
 FAMTAB_COLS = ["family", "fam_id", "superfamily", "consensus_len", "hmm_mode", "rdna", "genome", "class", "role", "strength",
                "defines", "bp", "n_arrays", "prevalence", "concentration", "subtel_frac", "gene_ratio",
@@ -28,6 +29,12 @@ _ESC = {"%": "%25", ";": "%3B", "=": "%3D", "&": "%26", "\t": "%09", "\n": "%0A"
 
 def _esc(v, one: bool = False) -> str:
     return "".join(_ESC.get(ch, "%2C" if one and ch == "," else ch) for ch in str(v))
+
+
+def _given(rg: dict, k: str):
+    """A region row's value, '.' where it is missing (empty, or a column the row predates); a count of 0 is a value."""
+    v = rg.get(k, ".")
+    return "." if v is None or v == "" else v
 
 
 def attrs(d: dict) -> str:
@@ -229,8 +236,13 @@ def write_genome(d: dict, names: dict, outdir, p) -> None:
                          overruled_end=rg.get("overruled_end", ".") or ".",
                          overruled_family=nm(rg["overruled_family"])
                          if rg.get("overruled_family", ".") not in (".", "") else ".",
-                         te_core_elements=rg.get("te_core_elements", ".") or ".",
-                         te_call_elements=rg.get("te_call_elements", ".") or ".",
+                         te_core_elements=_given(rg, "te_core_elements"), te_call_elements=_given(rg, "te_call_elements"),
+                         # the young core (centromere.call_regions), 1-based like the core; regions of 0.19.2: absent
+                         te_young_start=int(rg["te_young_start"]) + 1
+                         if _given(rg, "te_young_start") != "." else ".",
+                         te_young_end=_given(rg, "te_young_end"), te_young_elements=_given(rg, "te_young_elements"),
+                         te_young_call_elements=_given(rg, "te_young_call_elements"),
+                         te_young_call=_given(rg, "te_young_call"),
                          rejected_family=nm(rg["rejected_family"])
                          if rg.get("rejected_family", ".") not in (".", "") else ".",
                          rejected_start=int(rg["rejected_start"]) + 1

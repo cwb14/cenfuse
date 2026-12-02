@@ -2,6 +2,7 @@ import itertools
 
 import pandas as pd
 import pysam
+import pytest
 
 from cenfuse.sat.annotate import ARR_COLS
 from cenfuse.sat.centromere import finalize, load_regions, longunit_call, satellite_call, write_regions
@@ -378,3 +379,213 @@ def test_an_array_that_agrees_with_a_decisive_core_keeps_its_place_untested_or_n
                                           te=("CRM", {"c1": core}, True), **kw)
         r = rows["c1"]
         assert r["evidence"] == "satellite" and "te_concordant" in r["flags"] and (r["cen_start"], r["cen_end"]) == (0, 60_000)
+
+
+@pytest.fixture(scope="module")
+def chrom20(tmp_path_factory):
+    """One 20-Mb chromosome with one 60-kb array of the centromeric family at 10 Mb: a confident satellite call on its own."""
+    from cenfuse.sat.genomes import Genome
+    fa = tmp_path_factory.mktemp("chrom20") / "chr.fa"
+    fa.write_text(f">c1\n{'A' * 20_000_000}\n")
+    pysam.faidx(str(fa))
+    arrays = pd.DataFrame([(0, "c1", 10_000_000, 10_060_000, "+", "A", 333, 0.9, 180)], columns=ARR_COLS)
+    return Genome("chr", fa, {"c1": 20_000_000}), arrays
+
+
+def _young_cores(young_at=(12_500_000, 13_500_000), usable=True, strong=True, n=40, in_array=1,
+                 core_at=(8_000_000, 14_000_000)) -> dict:
+    """{chrom: core} of a signature: a core at core_at (by default broad, over 8-14 Mb, holding the array at 10 Mb:
+    te_concordant) of 300 elements, with its young core as signature.young_cores sets it: te.core of the young copies (n
+    spread over young_at, in_array in the array, two far off) plus fold, cut, premise_p and usable."""
+    import numpy as np
+    from cenfuse.sat.te import Mids, core
+    L = 20_000_000
+    mids = sorted([2_000_000, 17_000_000] + list(np.linspace(10_001_000, 10_059_000, in_array).astype(int)) +
+                  list(np.linspace(*young_at, n).astype(int)))
+    young = core(Mids(mids, len(mids)), L)
+    young.update(fold=young["share"] / ((young["end"] - young["start"]) / L), cut=0.0,
+                 premise_p=1e-4 if usable else 0.5, usable=usable)
+    return {"c1": dict(start=core_at[0], end=core_at[1], k=300, n=300, share=1.0, p=1e-30, significant=True, strong=strong,
+                       mids=Mids(np.linspace(core_at[0] + 50_000, core_at[1] - 50_000, 300).astype(int), 300), young=young)}
+
+
+def _young_rows(tmp_path, monkeypatch, chrom20, cores, te_clade="CRM", decisive=True, arrays=None, p=None, **kw) -> dict:
+    from cenfuse.sat import centromere, longunit
+    from cenfuse.sat.seeds import COLS
+    g, own = chrom20
+    arrays = own if arrays is None else arrays
+    monkeypatch.setattr(longunit, "detect", lambda *a: pd.DataFrame(columns=LU_COLS))
+    rows, _ = centromere.call_regions(g, arrays, {"A"}, None, pd.DataFrame(columns=COLS), tmp_path / "t", 1, p or Params(),
+                                      te=(te_clade, cores, decisive), **kw)
+    return rows["c1"]
+
+
+OVER = ("overruled_start", "overruled_end", "overruled_family")
+
+
+def test_a_usable_young_core_moves_a_satellite_call(tmp_path, monkeypatch, chrom20):
+    """A broad decisive core holds the satellite array and, 2.5 Mb from it, the cluster of the signature's youngest copies.
+    Copies insert into the active centromere (in an exploratory analysis of the 26 maize NAM genomes, future.md #85, the
+    densest 1-Mb window of each chromosome's youngest 2-20% of CRM copies by K2P_T lay within 1 Mb of CENH3 on 229-231 of 242
+    chromosomes, against 210 for the 0.19.2 call), so a usable young core that its young copies mark significantly more than
+    the call (te.contradicts) moves the call there: young_core, the array kept in overruled_*, the confidence of a decisive
+    core."""
+    cores = _young_cores()
+    y = cores["c1"]["young"]
+    assert 12_400_000 <= y["start"] < y["end"] <= 13_600_000 and y["significant"]
+    plain = {"c1": {k: v for k, v in cores["c1"].items() if k != "young"}}
+    r = _young_rows(tmp_path, monkeypatch, chrom20, plain)                  # without a young core: the array, te_concordant
+    assert r["evidence"] == "satellite" and "te_concordant" in r["flags"]
+    assert r["te_young_start"] == r["te_young_end"] == r["te_young_elements"] == r["te_young_call_elements"] == \
+        r["te_young_call"] == "."
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores)
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "retrotransposon" and (r["cen_start"], r["cen_end"]) == (y["start"], y["end"])
+    assert "young_core" in flags and "young_core_elsewhere" not in flags and "te_concordant" not in flags
+    assert r["confidence"] == "medium"
+    assert [r[k] for k in OVER] == [10_000_000, 10_060_000, "A"]               # replaced: the satellite call
+    assert (r["te_young_start"], r["te_young_end"]) == (y["start"], y["end"])
+    assert (r["te_young_elements"], r["te_young_call_elements"]) == (y["k"], 1) == (40, 1)  # the young test: core, array
+    assert r["te_young_call"] == "array"
+    assert (r["te_core_start"], r["te_core_end"]) == (8_000_000, 14_000_000)   # the core is reported as before
+    assert r["te_core_elements"] == 300 and r["te_call_elements"] == 3         # its own test, on the array it replaced
+
+
+def test_report_only_keeps_the_call_and_flags_it(tmp_path, monkeypatch, chrom20):
+    """young_move False (Params; default TE_YOUNG_MOVE): a young core that would move the call only reports it
+    (young_core_elsewhere); the call, its flags and its confidence stay."""
+    cores = _young_cores()
+    y = cores["c1"]["young"]
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores, p=Params(young_move=False))
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+    assert "young_core_elsewhere" in flags and "young_core" not in flags and "te_concordant" in flags
+    assert r["confidence"] == "high" and all(r[k] == "." for k in OVER)
+    assert (r["te_young_start"], r["te_young_end"]) == (y["start"], y["end"])
+    assert (r["te_young_elements"], r["te_young_call_elements"], r["te_young_call"]) == (40, 1, "array")   # the call kept
+
+
+def test_only_a_strong_cores_young_core_moves_the_call(tmp_path, monkeypatch, chrom20):
+    """A decisive signature of a lineage other than CRM whose core here holds under half of its elements (strong False) may not
+    replace a confident call (minority_core keeps off it), and neither may its young core: the high satellite call stays,
+    te_concordant, and the young core, usable and contradicting it, is only reported (young_core_elsewhere). The same young
+    core of a CRM core (strong) moves it."""
+    cores = _young_cores(strong=False)
+    y = cores["c1"]["young"]
+    for clade in ("Tekay", "CRM"):                   # a CRM core is always strong in a signature; here forced weak too
+        r = _young_rows(tmp_path, monkeypatch, chrom20, cores, te_clade=clade)
+        flags = r["flags"].split(",")
+        assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+        assert r["confidence"] == "high" and "te_concordant" in flags and all(r[k] == "." for k in OVER)
+        assert "young_core_elsewhere" in flags and "young_core" not in flags
+        assert (r["te_young_start"], r["te_young_end"], r["te_young_call"]) == (y["start"], y["end"], "array")
+    r = _young_rows(tmp_path, monkeypatch, chrom20, _young_cores(strong=True), te_clade="Tekay")
+    assert r["evidence"] == "retrotransposon" and "young_core" in r["flags"].split(",") and r["confidence"] == "medium"
+
+
+def test_the_young_move_mode_is_logged_once(tmp_path, monkeypatch, chrom20, caplog):
+    """Which mode a run used is in its log: once per genome with a usable young core, at info."""
+    import logging
+    from cenfuse.sat.util import log
+    monkeypatch.setattr(log, "propagate", True)
+    for move, said in ((True, "may move calls"), (False, "reported only")):
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger="cenfuse-sat"):
+            _young_rows(tmp_path, monkeypatch, chrom20, _young_cores(), p=Params(young_move=move))
+        recs = [r for r in caplog.records if "young core" in r.getMessage()]
+        assert len(recs) == 1 and said in recs[0].getMessage() and recs[0].levelno == logging.INFO
+
+
+def test_a_young_core_overlapping_the_call_changes_nothing(tmp_path, monkeypatch, chrom20):
+    """The young copies cluster on the array itself: the call stands, and neither flag is set."""
+    cores = _young_cores(young_at=(9_950_000, 10_550_000))
+    y = cores["c1"]["young"]
+    assert y["start"] < 10_060_000 and y["end"] > 10_000_000                   # overlaps the array
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores)
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+    assert "young_core" not in flags and "young_core_elsewhere" not in flags and "te_concordant" in flags
+    assert (r["te_young_start"], r["te_young_end"]) == (y["start"], y["end"])
+
+
+def test_an_unusable_young_core_does_not_move(tmp_path, monkeypatch, chrom20):
+    """A significant young core whose premise fails (young copies do not mark this genome's cores: Athila, Retand, most
+    Tekay) moves nothing and is not flagged; its place is still reported."""
+    cores = _young_cores(usable=False)
+    y = cores["c1"]["young"]
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores)
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+    assert "young_core" not in flags and "young_core_elsewhere" not in flags
+    assert (r["te_young_start"], r["te_young_end"]) == (y["start"], y["end"])
+
+
+def test_a_flags_only_signature_does_not_move(tmp_path, monkeypatch, chrom20):
+    """A signature that only flags (not decisive) moves nothing; a usable young core away from its call is flagged."""
+    r = _young_rows(tmp_path, monkeypatch, chrom20, _young_cores(), te_clade="Athila", decisive=False)
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+    assert "young_core_elsewhere" in flags and "young_core" not in flags and all(r[k] == "." for k in OVER)
+
+
+def test_borrowed_assemblies_are_never_moved(tmp_path, monkeypatch, chrom20):
+    """Contig assemblies (--classify-from) keep their satellite calls, as under every core rule; the young core away from
+    the call is reported, as on any assembly."""
+    r = _young_rows(tmp_path, monkeypatch, chrom20, _young_cores(), borrowed=True)
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+    assert "young_core" not in flags and "young_core_elsewhere" in flags and all(r[k] == "." for k in OVER)
+
+
+def test_a_young_core_that_does_not_mark_itself_more_than_the_call_does_not_move(tmp_path, monkeypatch, chrom20):
+    """The young copies cluster 2.8 Mb from the array, but a third of them (10 of 32) sit in the array: the young core
+    does not hold significantly more of them than the call (te.contradicts: 20 against 10, P 0.05), so the call stays and
+    the young core is only reported."""
+    cores = _young_cores(young_at=(12_900_000, 13_100_000), n=20, in_array=10)
+    y = cores["c1"]["young"]
+    assert y["usable"] and y["start"] > 10_060_000 and y["k"] == 20                 # usable, disjoint from the array
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores)
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "satellite" and (r["cen_start"], r["cen_end"]) == (10_000_000, 10_060_000)
+    assert "young_core_elsewhere" in flags and "young_core" not in flags and all(r[k] == "." for k in OVER)
+    assert (r["te_young_elements"], r["te_young_call_elements"]) == (20, 10)
+
+
+def test_a_thin_core_does_not_bring_its_young_core(tmp_path, monkeypatch, chrom20):
+    """A core too thin to be significant takes a chromosome without a call (weak_core) and stays low; its young core, usable
+    and away from it, moves nothing, flags nothing and is not reported: only a significant core's young core acts."""
+    thin = dict(_young_cores(young_at=(16_500_000, 17_500_000))["c1"], significant=False, p=0.5)
+    assert thin["young"]["usable"] and thin["young"]["start"] > thin["end"]
+    r = _young_rows(tmp_path, monkeypatch, chrom20, {}, arrays=pd.DataFrame(columns=ARR_COLS), weak_cores={"c1": thin})
+    flags = r["flags"].split(",")
+    assert r["evidence"] == "retrotransposon" and (r["cen_start"], r["cen_end"]) == (8_000_000, 14_000_000)
+    assert "weak_core" in flags and "young_core" not in flags and "young_core_elsewhere" not in flags
+    assert r["confidence"] == "low"
+    assert r["te_young_start"] == r["te_young_end"] == r["te_young_elements"] == r["te_young_call_elements"] == \
+        r["te_young_call"] == "."
+
+
+def test_a_young_core_moving_a_core_call_counts_what_it_tested(tmp_path, monkeypatch, chrom20):
+    """A distant decisive core first replaces the array (satellite_away_from_core); the young test then compares the young
+    core with that core call, so its counts are the young copies in the young core and in the core call (0 here), and
+    te_young_call says the core call was tested. The original array stays in overruled_* only where it lies apart from the
+    young core: an array inside the new call was not overruled."""
+    over_core = dict(core_at=(14_000_000, 15_000_000))
+    plain = {"c1": {k: v for k, v in _young_cores(**over_core)["c1"].items() if k != "young"}}
+    r = _young_rows(tmp_path, monkeypatch, chrom20, plain)
+    assert r["evidence"] == "retrotransposon" and "satellite_away_from_core" in r["flags"]    # the core rule alone
+    cores = _young_cores(**over_core)                                 # (a) young core 12.48-13.52 Mb, apart from the array
+    y = cores["c1"]["young"]
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores)
+    assert r["evidence"] == "retrotransposon" and (r["cen_start"], r["cen_end"]) == (y["start"], y["end"])
+    assert "young_core" in r["flags"].split(",")
+    assert (r["te_young_elements"], r["te_young_call_elements"], r["te_young_call"]) == (40, 0, "core")
+    assert [r[k] for k in OVER] == [10_000_000, 10_060_000, "A"]                # apart from the young core: overruled
+    cores = _young_cores(young_at=(9_950_000, 10_550_000), **over_core)  # (b) young core over the array itself
+    y = cores["c1"]["young"]
+    assert y["start"] < 10_000_000 and 10_060_000 < y["end"]
+    r = _young_rows(tmp_path, monkeypatch, chrom20, cores)
+    assert r["evidence"] == "retrotransposon" and (r["cen_start"], r["cen_end"]) == (y["start"], y["end"])
+    assert "young_core" in r["flags"].split(",")
+    assert (r["te_young_elements"], r["te_young_call_elements"], r["te_young_call"]) == (y["k"], 0, "core")
+    assert all(r[k] == "." for k in OVER)                                        # inside the new call: not overruled

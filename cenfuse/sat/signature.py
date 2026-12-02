@@ -14,9 +14,11 @@ levels, lineage and family, and then learned for each chromosome from the other 
    satellite line.
 4. Recruitment, leave one chromosome out. For chromosome x, the families enriched in the current cores of the OTHER
    chromosomes (binomial against the share of those chromosomes the cores cover, Bonferroni over the families tested,
-   P <= TE_ALPHA) make x's signature, and x's core is their densest locus (te.core). x never shapes its own signature, so
-   a family recruited elsewhere that also concentrates on x is independent evidence there. The first round starts from
-   the seed's cores, each next one from the significant cores of the round before, until they stop changing.
+   P <= TE_ALPHA, and at least TE_RECRUIT_FOLD times that share of their copies inside them) make x's signature, and x's
+   core is their densest locus (te.core). x never shapes its own signature, so a family recruited elsewhere that also
+   concentrates on x is independent evidence there. The first round starts from the seed's cores, each next one from the
+   significant cores of the round before, until they stop changing.
+5. Young cores (young_cores): on each chromosome, the core of the signature's youngest copies, where the centromere is now.
 
 What a signature may do is decided in decisive(): a CRM seed decides as it always has; another lineage decides when it is
 specific, unless a dominant satellite falls one per chromosome (cenfuse.sat.karyotype). A file without family= (not LTR_peel) has
@@ -26,12 +28,13 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.stats import binom, chi2, mannwhitneyu
+from scipy.stats import binom, chi2, fisher_exact, mannwhitneyu
 
 from ..runtime import atomic_open
 from .params import (TE_AGE_ALPHA, TE_AGE_MIN, TE_ALPHA, TE_BINS, TE_CENTROMERIC_CLADE, TE_MAJOR_SHARE, TE_MIN_BIN, TE_MIN_SITES,
-                     TE_PEAK_MAX, TE_PEAK_SHARE, TE_POOLED_BREADTH, TE_POOLED_MIN_CORES, TE_RECRUIT_MIN, TE_RECRUIT_ROUNDS, TE_SEED_MIN_CORES,
-                     TE_SMOOTH, TE_SPECIFIC_FOLD)
+                     TE_PEAK_MAX, TE_PEAK_SHARE, TE_POOLED_BREADTH, TE_POOLED_MIN_CORES, TE_RECRUIT_FOLD, TE_RECRUIT_MIN,
+                     TE_RECRUIT_ROUNDS, TE_SEED_MIN_CORES,
+                     TE_SMOOTH, TE_SPECIFIC_FOLD, TE_YOUNG_SHARE)
 from .te import IGNORED_CLADES, Coords, Mids, binom_sf, core
 from .util import log, open_text
 
@@ -309,7 +312,7 @@ def recruit(t: Table, anchors: dict) -> dict:
             out[k] = (None, test)
             continue
         p = binom.sf(inn[test] - 1, tot[test], q) * len(test)
-        fams = test[p <= TE_ALPHA]
+        fams = test[(p <= TE_ALPHA) & (inn[test] >= TE_RECRUIT_FOLD * q * tot[test])]
         if not len(fams):
             out[k] = (None, fams)
             continue
@@ -422,6 +425,97 @@ def _age_columns(t: Table, cores: dict, fams: dict) -> tuple:
     return inner, outer, float(ins[y].mean() / ins[o].mean())
 
 
+def family_mask(t: Table, sig: Signature, chrom: str) -> np.ndarray:
+    """Elements of chromosome chrom with an age that belong to its signature: the families learned for it from the other
+    chromosomes (build, leave one chromosome out), else the seed (a family, or with a lineage-level seed its lineage)."""
+    names = {c: i for i, c in enumerate(t.names)}
+    if chrom not in names:
+        return np.zeros(len(t.mid), dtype=bool)
+    on = (t.chrom == names[chrom]) & np.isfinite(t.age)
+    x = sig.cores.get(chrom) or {}
+    fams = x.get("families") or [sig.seed]
+    if sig.level == "lineage" and list(fams) == [sig.seed]:
+        if sig.lineage not in t.lineages:
+            return np.zeros(len(t.mid), dtype=bool)
+        return on & (t.lineage == t.lineages.index(sig.lineage))
+    codes = [t.families.index(f) for f in fams if f in t.families]
+    return on & np.isin(t.family, codes)
+
+
+def premise(t: Table, sig: Signature, chrom: str, masks: dict | None = None) -> float:
+    """One-sided P (Fisher's exact test) that, on the chromosomes other than chrom with a significant signature core, the younger
+    half of the signature's dated copies (split at their pooled median age; copies at the median left out) lies in the cores more
+    often than the older half: young copies mark where this genome's centromeres are now. NaN without dated copies on both sides
+    (fewer than 2 * TE_MIN_SITES, or none inside or outside the cores). masks: {chrom: family_mask} when already computed."""
+    return premises(t, sig, [chrom], masks)[chrom]
+
+
+def premises(t: Table, sig: Signature, chroms, masks: dict | None = None) -> dict:
+    """{chrom: premise(t, sig, chrom)} for each of chroms, in one pass: the dated copies of every significant core are gathered
+    once, and each chromosome drops its own rows. family_mask keeps one chromosome's copies, so the masks are disjoint and this
+    is exactly premise's leave-one-out, linear in the sequences where a gathering per chromosome was quadratic."""
+    names = {c: i for i, c in enumerate(t.names)}
+    keep = np.zeros(len(t.mid), dtype=bool)
+    inside = np.zeros(len(t.mid), dtype=bool)
+    for c, x in sig.cores.items():
+        if c not in names or not x.get("significant"):
+            continue
+        m = family_mask(t, sig, c) if masks is None else masks[c]
+        keep |= m
+        inside |= m & (t.mid >= int(x["start"])) & (t.mid < int(x["end"]))
+    idx = np.flatnonzero(keep)
+    age, ins, chrom = t.age[idx], inside[idx], t.chrom[idx]
+    out = {}
+    for c in chroms:
+        other = chrom != names.get(c, -1)                 # a sequence the table lacks drops nothing
+        out[c] = _premise_p(age[other], ins[other])
+    return out
+
+
+def _premise_p(age: np.ndarray, ins: np.ndarray) -> float:
+    """premise's test on the dated copies it kept (age) and which of them lie in their core (ins)."""
+    if len(age) < 2 * TE_MIN_SITES:
+        return float("nan")
+    med = np.median(age)
+    young, old = age < med, age > med
+    if not (young.any() and old.any()) or not (ins.any() and (~ins).any()):
+        return float("nan")
+    table = [[int((young & ins).sum()), int((young & ~ins).sum())], [int((old & ins).sum()), int((old & ~ins).sum())]]
+    return float(fisher_exact(table, alternative="greater")[1])
+
+
+def young_cores(t: Table, s: Signature) -> None:
+    """Set s.cores[chrom]['young'] on each chromosome whose young copies form a core (te.core, TE_MIN_SITES insertion sites). A
+    core drawn from all of the signature's copies spans the old site of a centromere that moved and the new one; copies insert
+    into the active centromere, so the youngest mark where it is now (in an exploratory analysis of the 26 maize NAM genomes,
+    future.md #85, the densest 1-Mb window of each chromosome's CRM copies with identical LTRs lay within 1 Mb of CENH3 on
+    231-234 of 242 chromosomes, against 210 for the 0.19.2 call; chr5 6 to 25 of 25). Young: the signature's dated copies (family_mask; on a chromosome without a core, the seed's) at most as old as the
+    TE_YOUNG_SHARE quantile of their ages pooled over every chromosome, ties in (LTR_peel dates every copy with identical LTRs
+    0, 13% of maize CRM). Each young core is te.core's dict plus fold (as the cores'), cut (that age), premise_p (premise,
+    leave this chromosome out) and usable: significant, and the premise holds at P <= TE_AGE_ALPHA, since in Athila, Retand
+    and most Tekay young copies avoid the cores (docs/design.md, the age of the elements). Without ages (not LTR_peel) there
+    are none."""
+    names = {c: i for i, c in enumerate(t.names)}
+    masks = {c: family_mask(t, s, c) for c in t.names}
+    dated = np.zeros(len(t.mid), dtype=bool)
+    for m in masks.values():
+        dated |= m
+    if not dated.any():
+        return
+    cut = float(np.quantile(t.age[dated], TE_YOUNG_SHARE))
+    young = dated & (t.age <= cut)
+    ycores = {c: _core_of(t, np.flatnonzero(masks[c] & young), names[c]) for c in s.cores if c in names}
+    ycores = {c: y for c, y in ycores.items() if y is not None}
+    ps = premises(t, s, list(ycores), masks)                # one pass over the cores, not one per chromosome
+    for c, y in ycores.items():
+        k, p = names[c], ps[c]
+        s.cores[c]["young"] = dict(y, fold=y["share"] / ((y["end"] - y["start"]) / float(t.lengths[k])), cut=cut, premise_p=p,
+                                   usable=bool(y["significant"] and p <= TE_AGE_ALPHA))
+    ys = [x["young"] for x in s.cores.values() if "young" in x]
+    log.debug(f"te: young cores (age <= {cut:.3g}) on {len(ys)}/{len(s.cores)} chromosomes with a core, "
+              f"{sum(y['usable'] for y in ys)} usable")
+
+
 def build(gff, chroms: dict):
     """The genome's Signature, or None (no family column, or no candidate). Its decisive field holds what is known
     without the satellite line: a CRM seed with significant cores on most chromosomes. decisive() completes it."""
@@ -470,6 +564,7 @@ def build(gff, chroms: dict):
                   seed_cores={t.names[k]: c for k, c in seed["cores"].items()}, cores=cores, pooled=bool(seed.get("pooled")),
                   candidates=[{k: v for k, v in z.items() if k != "cores"} | {"n_cores": len(z["cores"])} for z in cands],
                   age_core=ages[0], age_out=ages[1], young_old=ages[2], n_chroms=len(t.names))
+    young_cores(t, s)
     s.decisive = bool(s.crm and 2 * len(s.significant()) > s.n_chroms)
     s.why = (f"{'CRM' if s.crm else s.lineage} seed {s.seed}, {s.specificity:.1f}-fold in its cores, significant signature "
              f"cores on {len(s.significant())}/{s.n_chroms} chromosomes" + ("; a family concentrated across chromosomes, too few "
@@ -478,10 +573,10 @@ def build(gff, chroms: dict):
     return s
 
 
-def rejecting_cores(cores: dict) -> dict:
+def rejecting_cores(cores: dict, min_fold: float = TE_SPECIFIC_FOLD) -> dict:
     """The cores specific enough to speak against a satellite family (classify.te_rejected): rejecting a family says more than
-    replacing one call."""
-    return {c: x for c, x in cores.items() if x.get("fold", TE_SPECIFIC_FOLD) >= TE_SPECIFIC_FOLD and x.get("strong", True)}
+    replacing one call. Below TE_SPECIFIC_FOLD (min_fold 0) only with the satellite's own test agreeing (classify.te_rejections)."""
+    return {c: x for c, x in cores.items() if x.get("fold", min_fold) >= min_fold and x.get("strong", True)}
 
 
 def decisive(s: Signature, dominant: bool = False, satellite_status: str = "none") -> Signature:
@@ -522,12 +617,24 @@ def _alt(x: dict) -> str:
     return f"{int(a[0]) + 1}-{int(a[1])}" if a else "."
 
 
+def _young(x: dict) -> list:
+    """The young core's columns (young_cores): start, end (1-based inclusive), its young copies, P, the premise's P, usable; '.'
+    without one."""
+    y = x.get("young")
+    if not y:
+        return ["."] * 6
+    pp = y["premise_p"]
+    return [str(int(y["start"]) + 1), str(int(y["end"])), str(int(y["k"])), f"{y['p']:.3g}", "." if pp != pp else f"{pp:.3g}",
+            str(bool(y["usable"]))]
+
+
 def write_table(s: Signature, path) -> None:
     """One row per chromosome: the seed and what the signature found there (0-based half-open coordinates become 1-based
     inclusive, as in the satellite engine's summary)."""
     cols = ["chrom", "marker_lineage", "seed_level", "seed", "seed_specificity", "decisive", "core_start", "core_end",
             "core_elements", "chrom_elements", "core_p", "significant", "source", "n_families", "families", "why",
-            "age_in_cores", "age_outside", "young_old", "core_fold", "core_age_from", "core_alt"]
+            "age_in_cores", "age_outside", "young_old", "core_fold", "core_age_from", "core_alt", "young_start", "young_end",
+            "young_elements", "young_p", "young_premise_p", "young_usable"]
     fmt = lambda x: "." if x != x else f"{x:.0f}" if abs(x) >= 100 else f"{x:.3g}"
     with atomic_open(path) as f:
         f.write("\t".join(cols) + "\n")
@@ -536,7 +643,7 @@ def write_table(s: Signature, path) -> None:
             row = [c, s.lineage, s.level, s.seed, f"{s.specificity:.1f}", str(s.decisive), str(int(x["start"]) + 1), str(int(x["end"])),
                    str(int(x["k"])), str(int(x["n"])), f"{x['p']:.3g}", str(bool(x["significant"])), x.get("source", "."),
                    str(len(fams)), ",".join(fams[:20]) or ".", s.why, fmt(s.age_core), fmt(s.age_out), fmt(s.young_old),
-                   f"{x.get('fold', float('nan')):.1f}", _age_from(x), _alt(x)]
+                   f"{x.get('fold', float('nan')):.1f}", _age_from(x), _alt(x)] + _young(x)
             f.write("\t".join(row) + "\n")
 
 

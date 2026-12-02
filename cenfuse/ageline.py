@@ -21,11 +21,12 @@ Ages are LTR_peel's K2P_T (insertion time from the divergence of the two LTRs); 
 from __future__ import annotations
 
 import numpy as np
-from scipy.stats import fisher_exact, mannwhitneyu
+from scipy.stats import mannwhitneyu
 
 from .params import HIC_FAR_BINS, HIC_TOL_BINS
 from .sat import signature as sigmod
 from .sat.params import TE_CONTRA_ALPHA, TE_MIN_SITES
+from .sat.signature import family_mask, premise  # moved to the signature (its young cores test the premise)
 
 AGE_ALPHA = TE_CONTRA_ALPHA     # the LTR line's level for overruling a call (0.01, conventional), one-sided
 AGE_MIN = TE_MIN_SITES          # dated copies needed at each site, as the three insertions that make an LTR core (copies, not sites)
@@ -41,23 +42,6 @@ def load(gff, chroms: dict):
     return t
 
 
-def family_mask(t, sig, chrom: str) -> np.ndarray:
-    """Elements of chromosome chrom with an age that belong to its signature: the families learned for it from the other
-    chromosomes (signature.build, leave one chromosome out), else the seed (a family, or with a lineage-level seed its lineage)."""
-    names = {c: i for i, c in enumerate(t.names)}
-    if chrom not in names:
-        return np.zeros(len(t.mid), dtype=bool)
-    on = (t.chrom == names[chrom]) & np.isfinite(t.age)
-    core = sig.cores.get(chrom) or {}
-    fams = core.get("families") or [sig.seed]
-    if sig.level == "lineage" and list(fams) == [sig.seed]:
-        if sig.lineage not in t.lineages:
-            return np.zeros(len(t.mid), dtype=bool)
-        return on & (t.lineage == t.lineages.index(sig.lineage))
-    codes = [t.families.index(f) for f in fams if f in t.families]
-    return on & np.isin(t.family, codes)
-
-
 def compare(t, mask: np.ndarray, peak: tuple, call: tuple, margin: int) -> dict:
     """Ages of the masked elements whose midpoints lie at the peak and at the call, each widened by margin bp on both sides
     (elements at both are dropped). p: one-sided Mann-Whitney, the copies at the peak younger; NaN with fewer than AGE_MIN
@@ -71,30 +55,6 @@ def compare(t, mask: np.ndarray, peak: tuple, call: tuple, margin: int) -> dict:
     if len(x) >= AGE_MIN and len(y) >= AGE_MIN:
         out["p"] = float(mannwhitneyu(x, y, alternative="less").pvalue)
     return out
-
-
-def premise(t, sig, chrom: str) -> float:
-    """One-sided P (Fisher's exact test) that, on the chromosomes other than chrom with a significant signature core, the younger
-    half of the signature's dated copies (split at their pooled median age; copies at the median left out) lies in the cores more
-    often than the older half: young copies mark where this genome's centromeres are now. NaN without dated copies on both sides."""
-    names = {c: i for i, c in enumerate(t.names)}
-    keep = np.zeros(len(t.mid), dtype=bool)
-    inside = np.zeros(len(t.mid), dtype=bool)
-    for c, core in sig.cores.items():
-        if c == chrom or c not in names or not core.get("significant"):
-            continue
-        m = family_mask(t, sig, c)
-        keep |= m
-        inside |= m & (t.mid >= int(core["start"])) & (t.mid < int(core["end"]))
-    if keep.sum() < 2 * AGE_MIN:
-        return float("nan")
-    age = t.age[keep]
-    med = np.median(age)
-    young, old, ins = age < med, age > med, inside[keep]
-    table = [[int((young & ins).sum()), int((young & ~ins).sum())], [int((old & ins).sum()), int((old & ~ins).sum())]]
-    if not (young.any() and old.any()) or not (ins.any() and (~ins).any()):
-        return float("nan")
-    return float(fisher_exact(table, alternative="greater")[1])
 
 
 def for_genome(gff, chroms: dict, sig, hic_table, calls) -> dict:

@@ -323,6 +323,17 @@ def contradicts(call_start: int, call_end: int, c: dict) -> bool:
     return binom_sf(c["k"], c["k"] + k_call, 0.5) <= TE_CONTRA_ALPHA
 
 
+def te_place(flags, core, young) -> tuple:
+    """Where the LTR line puts the centromere for one chromosome's call: (interval, is_young). The young core where the young
+    copies placed the sequence call (flag young_core in its flags): the call is that core, which may lie farther from the
+    core of all the copies than either is wide, so the line is read there; else the core. core, young: (start, end) or
+    None, in one coordinate convention. The one rule for every reader of the line's place (fusion's agreement and Hi-C's
+    second line, the caveat, the signals' places and verdicts, the line tests), so that they cannot drift apart."""
+    if young is not None and "young_core" in str(flags).split(","):
+        return young, True
+    return core, False
+
+
 def agrees(call_start: int, call_end: int, c: dict) -> bool:
     """Two estimates of one locus agree if the gap between them is at most the wider of the two (centromeric
     retrotransposons are partly pericentromeric, so a core can sit beside the satellite array)."""

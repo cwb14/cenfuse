@@ -109,12 +109,30 @@ def test_methylation_from_other_plants_is_not_used():
     (T068, TOMATO, 250_000, "Placed by Hi-C alone; Tekay cluster 2.3 Mb away disagrees"),
     (T074, TOMATO, 250_000, "Placed by two Hi-C measures; Tekay cluster 5.8 Mb away disagrees"),
     (PA1A, POA, 500_000, "CRM cluster, backed by Hi-C; satellite array 16.3 Mb away overruled"),
+    (dict(PA1A, seq_flags="young_core"), POA, 500_000,           # the young core moved the call off the array
+     "CRM cluster, backed by Hi-C; satellite array 16.3 Mb away overruled"),
     (PA1B, POA, 500_000, "Satellite, CRM and Hi-C agree"),
     (FASTA_ONLY, {"lines": "satellite"}, None, "Satellite array alone"),
     (NO_CALL, {"lines": "satellite"}, None, "No centromere called"),
-], ids=["tomato067", "tomato068", "tomato074", "Pa1A", "Pa1B", "fasta_only", "no_call"])
+], ids=["tomato067", "tomato068", "tomato074", "Pa1A", "Pa1A_young", "Pa1B", "fasta_only", "no_call"])
 def test_verdict_examples(rec, summary, hic_bin, text):
     assert one(rec, summary, hic_bin).verdict == text
+
+
+def test_the_te_signal_of_a_young_core_call_is_its_young_core():
+    """Where the young copies placed the sequence call (young_core), the LTR signal's place is the young core
+    (sat.te.te_place): the bar and the distance of a verdict's tail, not the core of all the copies."""
+    young = dict(PA1A, seq_flags="young_core", te_start="120000001", te_end="125000000", te_young_start="163024561",
+                 te_young_end="169417680")
+    assert one(young, POA, 500_000).places["te"] == (163_024_560, 169_417_680)
+    moved = dict(call_source="hic", relation="offset", confidence="medium", start="30000001", end="30250000",
+                 support="hic", against="te", rule="hic_moved", seq_start="10000001", seq_end="10400000",
+                 seq_evidence="retrotransposon", seq_flags="young_core", te_clade="CRM", te_start="29000001",
+                 te_end="31000000", te_young_start="10000001", te_young_end="10400000", hic_gate="pass",
+                 hic_anch_core_start="30000001", hic_anch_core_end="30250000", hic_anch_level="high")
+    assert one(moved, POA, 500_000).verdict == "Placed by Hi-C alone; CRM cluster 19.6 Mb away disagrees"
+    assert one(dict(moved, seq_flags="satellite_away_from_core"), POA, 500_000).verdict == \
+        "Placed by Hi-C alone; CRM cluster 0 kb away disagrees"                 # without the flag: the core, as before
 
 
 def _rule_names() -> list:

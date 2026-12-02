@@ -3,7 +3,7 @@
 Open problems after cenfuse 0.19.0, for developers. Each entry gives the problem, its evidence, what would settle it
 (**Settle**) and where to start (**Code**). Entry numbers are stable (the code, tests and docs cite `future.md #N`); a closed
 entry keeps its number as one line under [Closed entries](#closed-entries). Release history: [CHANGELOG.md](../CHANGELOG.md).
-The next new entry is 82.
+The next new entry is 86.
 
 **Status.** *open*; *partly done*; *built, unchecked* (in the code, untested by truth); *waiting for data*; *user's decision*.
 Ideas measured and not adopted: [Tested, not adopted](#tested-not-adopted) and [Tried and set aside](#tried-and-set-aside-not-in-designmd).
@@ -82,9 +82,9 @@ clusters (40 chromosome-runs where the second array is right) and yeasts' AT tro
 ## All entries
 
 Grouped by area below; each entry opens with its status.
-- **Open:** 2, 6, 16, 27, 28, 38, 41, 42, 43, 45, 48, 49, 50, 51, 54, 55, 57, 61, 70, 71, 72, 77, 78, 79, 81.
-- **Partly done:** 1, 5, 8, 9, 10, 14, 15, 34, 35, 37, 39, 44, 46, 47, 52, 53, 56, 58, 60, 62, 63, 65, 66, 73, 76.
-- **Built, unchecked by truth:** 30, 31, 32, 68, 74. **Waiting for data:** 4, 13, 22, 29. **User's decision:** 7, 80.
+- **Open:** 2, 6, 16, 27, 28, 38, 41, 42, 43, 45, 48, 49, 50, 51, 54, 55, 57, 61, 70, 71, 72, 77, 78, 79, 81, 82.
+- **Partly done:** 1, 5, 8, 9, 10, 14, 15, 34, 35, 37, 39, 44, 46, 47, 52, 53, 56, 58, 60, 62, 63, 65, 66, 73, 76, 84.
+- **Built, unchecked by truth:** 30, 31, 32, 68, 74, 83, 85. **Waiting for data:** 4, 13, 22, 29. **User's decision:** 7, 80.
 - **Tested, not adopted:** 3, 40, 67, 75 ([below](#tested-not-adopted)). **Closed:** 11, 12, 17-21, 23-26, 33, 36, 59, 64, 69
   ([below](#closed-entries)).
 
@@ -443,6 +443,14 @@ least 3 times wider than the call, 11 right and 4 wrong; otherwise 114 and 1 (ex
   LA2093 CM175082.1, with and without Hi-C: right `medium` calls became no call; with Hi-C, LA0103 CM175169.1 went from right
   `medium` to wrong `low` when the dropped call left Hi-C's references). The code is kept outside the repository (the v20
   development folder, patches/c2_engine.diff).
+- **Maize NAM founders (0.19.2, CENH3 truth).** CENH3 ChIP of 24 founders (Schneider et al. 2016) and 12 (Wang et al. 2021),
+  mapped to each founder's own assembly with its WGS reads as input, gives truth for 242 of the 260 chromosomes. The 0.19.2 call
+  is right on 210 and the whole CRM core on 232, but the core is wider (median 2.85 against 0.57 Mb). As point calls, the core's
+  midpoint is right on 225 and the call's midpoint on 209. Most of the gain is chr5, the Mo17 chr5 shape in 23 of 25 founders.
+  CENH3 lies 2-4 Mb beside a CentC array that every founder holds at the same orthologous place (#84), the call sits on the
+  array, and 19 calls are wrong against 6 for the core's midpoint. Among `te_concordant` calls the 3-fold split holds in maize
+  (core at least 3 times wider than the call, 131 of 158 right, otherwise 64 of 67). In an exploratory analysis the densest
+  1-Mb window of the CRM copies with identical LTRs places CENH3 better still, 231-234 of 242 and chr5 25 of 25 (#85).
 - **Settle:** the five calls fall to `low` or move onto CENH3; none of the 125 right calls drops below `medium`; CRM-plateau genomes
   not used to make the rule (wheat, the soybean lines: #35). **Code:** `sat/centromere.py` (`te_concordant`), `sat/te.py`
   (`agrees`), `linetests.py`.
@@ -489,11 +497,16 @@ stops deciding; the benchmark's `tes/` arms rerun on annotations made with LTR_p
 
 ### 71. Age choice and family composition
 
-Open (0.15 code review). `signature.age_choice` compares the ages of all recruited families' copies at two peaks; families burst at
-different times, so a peak made of a younger family reads as younger with no move of the centromere. In 0.15 it moved 27 cores over
-32 genomes with truth and `tes/` (12 wrong to right, 1 right to wrong); on the panel the 62 pairs it touches agree 32 times, as
-before. **Settle:** the test within each peak's commonest family, where copies suffice; compare the moves. **Code:**
-`sat/signature.py`.
+Open (0.15 code review). `signature.age_choice` compares the ages of all recruited families' copies at two peaks; families burst
+at different times, so a peak made of a younger family reads as younger with no move of the centromere. In 0.15 it moved 27 cores
+over 32 genomes with truth and `tes/` (12 wrong to right, 1 right to wrong); on the panel the 62 pairs it touches agree 32 times,
+as before. The maize NAM founders (0.19.1, no truth) show the failure at scale. The age choice moved 23 cores in 26 lines, and 13
+final calls sat 29-57 Mb off CentC because of it (chr8 in 6 lines, chr6 in 4, chr10 in 2, chr2 in 1). Their signatures were mostly
+Retand and Tekay families recruited at 1.4-3-fold. In CML69 chr8 the commonest of them, a Retand family, is equally old at both
+peaks (LTR divergence 1.63% and 1.62%), and the far peak reads as younger only because an older Tekay family sits at the CentC
+peak. 0.19.2's recruitment fold floor (#83) keeps those families out and leaves 2 moves, both within 3 Mb of CentC. The
+within-family test is still the fix where a signature's own families differ in age. **Settle:** the test within each peak's
+commonest family, where copies suffice; compare the moves. **Code:** `sat/signature.py`.
 
 ### 72. Minority cores beyond *Solanum*
 
@@ -501,6 +514,77 @@ Open (0.15 code review). `minority_core` was built on the tomatoes (#46). Outsid
 HTH), right in 0.14, 2.1 Mb off since 0.15, still `low`. On the panel it acts on 14 calls in 3 species (*Arabidopsis suecica*,
 *Malus toringoides*, *Sphagnum papillosum*); the 11 pairs they touch agree in 7 against 3 under 0.14's rules. It makes no
 confident call. **Settle:** non-CRM genomes with truth outside *Solanum* (#35). **Code:** `sat/centromere.py`, `sat/signature.py`.
+
+### 82. A satellite array inside the core that replaced a call
+
+Open (0.19.1, maize NAM; considered, not built). Where a decisive core replaces a satellite call (`satellite_away_from_core`,
+`satellite_beside_core`, `weak_satellite_beside_core`, `minority_core`), the call becomes the whole core, however wide. In 0.19.0
+on the 26 maize NAM founders (FASTA + LTR_peel `tes/`, no truth), 13 genomes had CRM cores of 8-25 Mb at 2-3.5-fold: the knob
+repeat was chosen on every chromosome, the cores replaced its calls, and most calls were 5-25 Mb wide, while CentC, eligible
+and with 69% of its bp inside the cores (CML69), was never chosen. 0.19.1 fixes the family choice instead (design.md,
+*Rejects a satellite kind*: a core under 10-fold rejects a kind that also fails the one-per-chromosome test). Over the 26
+founders CentC-backed calls went from 201 to 244 of 260 and calls wider than 3 Mb from 59 to 15. The wide cores themselves
+came from recruitment, and 0.19.2's fold floor (#83) narrows them (median signature core 5.0 to 2.6 Mb, calls over 3 Mb 15 to
+8), so in maize the backstop matters less. What remains there is the opposite shape. In 20 NAM calls a 1.5-4 Mb core replaces a
+CentC array 0.1-2.4 Mb beside it (`satellite_beside_core`, mostly chr4, chr5, chr7 and chr10). CENH3 ChIP of the founders (#45,
+#84) shows the core is the better call there. Of the 16 such calls with truth the core is right on 15 and the main CentC array
+beside it on 6. A backstop was considered and not built: narrow a replacing core to the largest cluster of
+another eligible family inside it (a flag such as `satellite_in_core`, at the core's confidence). It would still act where
+no family choice can help, e.g. a chromosome whose CentC is a minority family the rejection never reaches. Against it: the
+largest array is not always the active one (#38), and in maize the call can sit at the core's edge while CENH3 lies
+elsewhere inside it (#45: Mo17 chr5, `high` call at 107.19-107.40 Mb, CENH3 at 103.5-105.2 Mb), so under the `gap` rules a
+narrowed call can turn a right wide call into a wrong narrow one. **Settle:** score narrowed against whole-core calls on
+the CRM genomes with truth and `tes/` arms (maize Mo17, *Ae. tauschii*, *Ae. geniculata*, barley, rice, sorghum). The NAM
+founders already argue against narrowing onto CentC. **Code:** `sat/centromere.py` `call_regions`, where
+`te_call(core, call)` builds the replacement; `satellite_call` already picks a cluster of chosen families within a window.
+
+### 83. The recruitment fold floor outside maize
+
+Built, unchecked (0.19.2, maize NAM only). Recruitment admits a family only when at least 4 times the cores' share of its copies
+lies inside them (`TE_RECRUIT_FOLD`), beside the binomial P. Without it, a family of thousands of copies a little denser around
+centromeres passes on count alone. In the 26 NAM founders such Retand and Tekay families (up to 18,000 copies, 1.4-3-fold)
+outnumbered the CRM families, widened the cores and misled the age choice (#71, #82). Every floor from 3 to 6 gives the same NAM
+cores (205 of 206 CRM families kept). Final calls against 0.19.1: 221 of 260 unchanged, 13 moved 29-57 Mb back onto CentC,
+`high` 196 to 204, and 18 CentC calls became the CRM core beside them (#82). B73's cores barely move (10-14-fold to 33-57-fold).
+Genomes without an LTR signature are untouched (recruitment needs a seed): the 12 vertebrate benchmark genomes replayed for
+0.19.1 have none. **Risks.** A genome whose true centromeric families are under 4-fold loses them, and with them cores on the
+chromosomes they carried. The age choice acts on the 13 tomatoes and *P. annua* Pa1A (#31), where a changed signature can undo
+its moves. *Arachis* (a non-CRM seed at 11.6-fold whose recruited cores were 1.5-fold, so not decisive) may now pass the 10-fold
+bar and decide. **Settle:** the plant benchmark, 0.19.1 against 0.19.2, with floors 3-6 to see whether the plateau holds outside
+maize. **Code:** `sat/signature.py` `recruit`, `sat/params.py` `TE_RECRUIT_FOLD`.
+
+### 85. Placing the call on the youngest copies
+
+Built, unchecked (0.19.3). The signature's youngest tenth of dated copies gets a core per chromosome (`young_cores`), gated per
+genome by the premise test, and `call_regions` moves a strong core's call there (`young_core`) when its young copies mark it more
+than the call. The parameter `young_move` False (`TE_YOUNG_MOVE`) only flags `young_core_elsewhere`, and the Hi-C stage's
+`te_hic_pair` and the cis LTR test still use the full core, so Hi-C can move a `young_core` call. Exploratory, on maize NAM.
+
+A core is drawn from all of a signature's copies, old and young, so where a
+centromere has moved it spans the old site and the new one, and the call can sit at the wrong end (#45). Copies insert into the
+active kinetochore, so the youngest mark where it is now. cenfuse reads their ages (LTR_peel `identity=`, `K2P_T=`) but uses them
+only to choose between density peaks (`age_choice`, #71) and as a second line for Hi-C (`ageline.py`).
+- **NAM evidence.** On the 26 founders (0.19.2 `tes/`, the CENH3 truth of #45, 242 chromosomes), take each chromosome's CRM copies
+  whose two LTRs are identical (13% of CRM copies) and their densest 1-Mb window. It lies within 1 Mb of CENH3 on 231 searched
+  over the whole chromosome and 234 searched 6 Mb either side of the call, against 210 for the 0.19.2 call and 214 for the densest
+  window of all CRM copies. Chr5, where the call sits on CentC and CENH3 lies 2-4 Mb beside it in 23 of 25 founders, goes from 6
+  to 25 of 25. The result barely moves with the age cut (youngest 2-20% of a genome's CRM copies by `K2P_T`, 229-231) or the
+  window (0.5-2 Mb, 228-230). Searching only inside the CRM core loses some (227), since a few cores miss CENH3. Recent insertions
+  judged from the panel instead of from LTR identity do no better (#84). The rule was chosen after seeing the data, on one
+  species.
+- **0.19.3 on NAM** (same inputs and truth, 242 chromosomes, `gap` rule). The 0.19.3 call is right on 230 against 210 for
+  0.19.2, and no other call changed. The rule moved 25 of them (`young_core`, all `medium`: chr5 18, chr8 6, chr3 1), 20 wrong
+  to right and 5 right to right, none right to wrong. Moved calls are wider than CENH3 (median 2.7 Mb, at most 3.6 Mb, CENH3
+  covering 58% of the call on average) and hold the whole CENH3 domain in 23 of 26. Four calls carry `young_core_elsewhere`
+  (3 of them wrong: B73 chr9, M37W chr10, P39 chr5). None of the moves left an array inside the new call unrecorded. The 9
+  wrong calls without a young flag are chr10 (HP301, Il14H, Mo18W), chr9 (Oh7B, P39), chr8 (Il14H, P39), P39 chr4 and CML277 chr5.
+- **Risks.** Moving satellite calls toward an LTR core went badly on the panel before (#45: `satellite_in_core` changed 80 calls
+  in 17 species, and the pairs it touched came apart). Some genomes have few young copies. In Athila, Retand and most Tekay
+  lineages young copies avoid the cores, and in tobacco CENH3 binds Tekay, not CRM (#46). The premise test of `ageline.py` (young
+  copies lie in the other chromosomes' cores more often than old ones) could gate the rule per genome.
+- **Settle:** the plant benchmark arms with `tes/` (maize Mo17, *Ae. tauschii*, *Ae. geniculata*, barley, rice, sorghum, the
+  tomatoes, potato, pepper) and the NAM founders, against 0.19.2, counting confident calls moved wrong to right and right to
+  wrong. **Code:** `sat/signature.py` (`age_choice`, cores), `sat/centromere.py` (`call_regions`), `ageline.py`.
 
 ## Hi-C
 
@@ -901,6 +985,57 @@ coverage below about 2.5×, the per-plant Hi-C path (pairs cannot be genotyped, 
 **Settle:** a leave-one-call-out check of each verdict; one sample's reads split in two must come out as the reference plant.
 **Code:** `plants.py`, `provenance.py`.
 
+### 84. Orthologous centromeres across related genomes
+
+Partly done (maize NAM, 0.19.2: placing tested and not adopted, reporting open). Given related genomes (lines, species), cenfuse
+could infer orthologous centromeres. Where one genome's call is weak or missing and its ortholog's is strong, the strong call
+could place the weak one. Compared side by side, the calls could also show biology: centromeres that shift position or
+composition, and replacement (a new centromere activated, the old one silenced). Placement and confidence could then lean on each
+other across genomes. The two aims pull apart: placing a weak call from a strong one erases the very shifts the comparison should
+report, so only truth separates a shift from an error. A panel check by coordinates alone already caught the 13 0.19.1 calls 29-57
+Mb off CentC (#83).
+- **Data.** The 26 maize NAM founders, scored against CENH3 ChIP mapped to each founder's own assembly (#45). Orthologous loci
+  come from synLTR (formerly LTRtrace), whose genotype table gives 656,506 LTR loci a state in every founder (an insertion, a solo
+  LTR, a truncated copy, the empty site where another founder has one, or unresolved). 139,041 of them lie within 30 Mb of a call
+  or CRM core in at least 2 founders. The analysis code and outputs sit outside the repository (caleb_nam `scripts/cen_orthology`,
+  `scripts/cenh3`, `runs/cen_orthology`, `runs/cenh3`, memo.md of 2026-12-02).
+- **Placing from orthologs, tested and not adopted.** Each position was carried between founders through the 20 nearest synLTR
+  loci both share, taking each locus's local orientation, so inversions do not break the projection (a single colinear chain did,
+  on chr2). The median of the other 25 founders' projected calls is right on 202 of 242 chromosomes and each founder's own call on
+  210. It does not help even where the founder's own call is weak (`medium` 37 against 43 of 49, `high` 165 against 167 of 193),
+  nor on the 16 `satellite_beside_core` calls of #82 with truth (10 against 15). The consensus lands on the shared CentC array,
+  which is where the founders differ.
+- **Recent insertions from the panel mark CENH3, but one genome's own LTR ages do as well.** CRM copies present in only 1 or 2
+  founders (of at least 8 typed) lie inside the CENH3 domain (within 0.2 Mb) 67% of the time, those shared by 3 or more 42%. The
+  densest 1-Mb window of a founder's private CRM copies, searched 6 Mb either side of its call, lies within 1 Mb of CENH3 on 216
+  of the 224 chromosomes that have any (chr5 24 of 25). Each founder's CRM copies with identical LTRs do as well without the panel
+  (234 of 242, #85), so for placement the panel's recency is at most a backup where LTR ages are unreliable.
+- **The disagreements are real shifts.** On chr5 CentC sits at one orthologous place in all 26 founders, yet CENH3 lies 2-4 Mb to
+  its left in 14, to its right in 9 and on it in 2. In B73 coordinates the domains fall at two places, 104.1-106.4 Mb and
+  110.3-111.9 Mb, not along a continuum. Both flanks are rich in CRM insertions shared by the founders. The right-hand founders
+  share one LTR haplotype on the left flank (presence/absence distance 0.05 among them against 0.15 to the rest, permutation p =
+  0.0005). On chr10 the domains fall at three places in B73 coordinates: on a minor CentC cluster (48.8-50.1 Mb, HP301, Il14H,
+  M37W, Mo18W), between the clusters (51.0-52.7 Mb, 7 founders) and on the main cluster near 52.5 Mb (13 founders, 11 of them
+  tropical, whose main cluster usually holds more large arrays). Founders with near-identical haplotypes use different sites (P39
+  and HP301 differ at 1.5% of polymorphic LTR loci). Chr7 moves to a second CentC locus in CML69 and Tx303, and chr8 and chr9
+  shift 2-3 Mb in B73 and Oh7B, which share one haplotype on each.
+- **CentC follows the homolog and the haplotype.** Each centromere's main CentC block was profiled by its 16-mers (square-root
+  frequencies, cosine similarity). Homologs in different founders score 0.91 (median), other chromosomes 0.70 whether in the same
+  founder or not, and the closest profile is a homolog for 257 of 260 centromeres (B97 chr6 resembles chr1, HP301 chr1 resembles
+  chr7). Within a chromosome, founders closer in LTR haplotype (B73's call ±5 Mb) have more similar CentC on 7 of 10 chromosomes
+  (Mantel ρ -0.32 to -0.80, p = 0.001). The exceptions are chr1 and chr6, whose CentC varies least, and chr9 (p = 0.07).
+- **A chr2 inversion.** The chr2 calls of CML322, Il14H, P39 and Oh7B lay about 18 Mb from the panel under a single colinear chain
+  and agree with it under local projection, which points to a large pericentric inversion in those four.
+- **Truth checks.** The two ChIP studies agree within 1 Mb on 88 of 93 chromosomes. The five exceptions (Il14H 4, HP301 chr9) were
+  left out, with two where uniquely mapped reads put CENH3 elsewhere (CML322 chr2, Ms71 chr5). The 2016 Il14H sample matches its
+  assembly as closely as the 2021 one (1.4 mismatches per kb of uniquely mapped reads), and its strongest peaks on chr1
+  (117.8-118.3 Mb) and chr3 (218.2-218.6 Mb) lie in arm sequence without CentC or CRM and show weakly (3-4-fold) in the 2021
+  sample too. These may be ectopic CENH3 sites. The 2016 HP301 sample fits its assembly less well (3.5 per kb against 1.2-1.6 for
+  the other HP301 sets), so it may come from another seed stock.
+- **Settle:** what is left is reporting. A comparative output would list where each genome's call, core and main array sit in the
+  others' coordinates, flag a call off the orthologous satellite, and say which neighbours share its haplotype. Whether it helps
+  outside maize needs related genomes with truth (the *Aegilops* and *Oryza* panels).
+
 ## Reporting and outputs
 
 ### 58. Report wording and undocumented outputs
@@ -1009,14 +1144,6 @@ release's outputs; docstrings citing benchmark sections, not numbers); figures n
 them; potato's dips on CENH3 count 8 of 11 in the cis survey and 9 of 11 in the cis-trans text; `sat/families.py` on BLAST hits at
 any thread count (#6).
 
-### 67. Inference from ethology of related species. 
-
-Cenfuse may take related genomes and infer orthologous centromeres etc. 
-If centromere call is weak or missing in one ortholog but strong in the other, maybe we could use the strong to place the weak or missing. 
-We could also potentially report other weird biology, like centromere positional/composition shifts OR centromere replacement (activation of a new and deactivation of an old). 
-Thus, with related species, we could potentially report other helpful comparative centromere features and/or use them to piggyback placement and confidence off each other. 
-All of this would need tested. 
-
 ## Tested, not adopted
 ## Note
 Reopen only with new evidence.
@@ -1038,6 +1165,12 @@ Reopen only with new evidence.
 ## Leads for biology
 
 Hypotheses cenfuse's outputs could test; none is a finding yet.
+
+- **Maize centromeres move between a few fixed sites, inherited with the haplotype but not always.** In the 26 NAM founders chr5's
+  CENH3 lies at one of two sites 2-4 Mb either side of a shared CentC array and the right-hand site travels with one LTR
+  haplotype, while on chr10 founders with near-identical haplotypes use different sites (#84). Schneider et al. (2016), whose ChIP
+  this is, reported shifts among inbreds; whether the fixed sites and the haplotype link go beyond their work is unchecked. Test:
+  the site each founder's progeny use in the NAM RILs, against the haplotype they inherit.
 
 - **Young insertions mark where a centromere is now.** CRM copies are younger at Pa1A's Hi-C site than at its satellite (#31), and
   choosing the youngest comparable LTR peak moved 27 cores over 32 genomes with truth, 12 wrong to right and 1 right to wrong (#71).

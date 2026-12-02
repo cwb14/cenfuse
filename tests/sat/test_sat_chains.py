@@ -403,3 +403,53 @@ def test_the_stage_reads_an_older_classify_table(tmp_path, monkeypatch):
     p.stage_centromeres()
     r = cen.load_regions(p.work / "centromeres" / "g.regions.tsv")
     assert all(x["confidence"] == "high" for x in r.values()) and seen["capped"] is False
+
+
+# ---- a CRM line below 10-fold rejects a decoy that also fails the one-per-chromosome test (maize NAM, 0.19.1)
+
+def knob_arrays(knob_per_chrom: bool = False):
+    """Ten chromosomes. K (a knob repeat, 180 bp) holds the largest arrays, away from the CRM cores (25-27 Mb): three big
+    knobs on each of c0-c3 and one smaller knob on c4-c9, so its 10 largest clusters cover 4 chromosomes (the
+    one-per-chromosome test fails). With knob_per_chrom, K has one array per chromosome instead (the test passes).
+    C (CentC-like, 156 bp) has one smaller array per chromosome inside the core. The cores are broad and only 2.5-fold
+    (CML69, B97, Oh43: 8-25 Mb, 2.2-3.5-fold)."""
+    chroms = {f"c{i}": 50_000_000 for i in range(10)}
+    rows = []
+    for i in range(10):
+        c = f"c{i}"
+        if knob_per_chrom or i >= 4:
+            rows.append(arr("K", c, 40_000_000, 1500, 180))
+        else:
+            rows += [arr("K", c, s, 3000, 180) for s in (5_000_000, 15_000_000, 40_000_000)]
+        rows.append(arr("C", c, 26_000_000, 600, 156))
+    a = pd.DataFrame(rows, columns=ARR_COLS)
+    info = {"K": dict(superfamily="K", length=180, rdna=".", chain_group="K"),
+            "C": dict(superfamily="C", length=156, rdna=".", chain_group="C")}
+    cores = {c: dict(start=25_000_000, end=27_000_000, k=20, n=30, fold=2.5) for c in chroms}
+    return a, chroms, info, cores
+
+
+def test_a_low_fold_crm_core_rejects_a_decoy_that_fails_one_per_chromosome():
+    """CML69: the knob repeat was chosen on all 10 chromosomes and CentC on none, because no CRM core reached 10-fold."""
+    a, chroms, info, cores = knob_arrays()
+    fams, mains = cl.family_metrics(a, chroms, None, P, info)
+    out, per_chrom, rejected = cl.choose_with_te(fams, mains, chroms, P, info, ("CRM", cores, True), a)
+    f = out.set_index("family")
+    assert "K" in rejected and bool(f.loc["K", "te_rejected"])
+    assert "one-per-chromosome" in f.loc["K", "reason"]
+    assert f.loc["C", "cls"] == "centromeric" and all(v == ["C"] for v in per_chrom.values())
+
+
+def test_a_low_fold_crm_core_keeps_a_family_that_passes_one_per_chromosome():
+    """The 10-fold bar stands where the satellite's own karyotype test does not side with the core."""
+    a, chroms, info, cores = knob_arrays(knob_per_chrom=True)
+    fams, mains = cl.family_metrics(a, chroms, None, P, info)
+    out, _, rejected = cl.choose_with_te(fams, mains, chroms, P, info, ("CRM", cores, True), a)
+    assert "K" not in rejected and out.set_index("family").loc["K", "cls"] == "centromeric"
+
+
+def test_low_fold_rejection_needs_a_decisive_marker():
+    a, chroms, info, cores = knob_arrays()
+    fams, mains = cl.family_metrics(a, chroms, None, P, info)
+    _, _, rejected = cl.choose_with_te(fams, mains, chroms, P, info, ("Athila", cores, False), a)
+    assert not rejected

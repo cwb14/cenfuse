@@ -117,8 +117,14 @@ chromosome's signature from the other chromosomes.
   cores. CRM comes first because a non-centromeric family, or a small CRM family on a few chromosomes, can be more specific.
   With element positions shuffled within chromosomes (270 shuffles of 54 genomes), nothing seeds.
 - *Recruitment, one chromosome left out:* x's signature is the families enriched in the *other* chromosomes' cores (binomial,
-  Bonferroni over families, P ≤ 0.001, ≥ 5 elements); x's core is their densest locus. Rounds repeat until the cores stop
-  changing (at most 5). Where recruitment leaves no significant core, the seed's own core stands.
+  Bonferroni over families, P ≤ 0.001, ≥ 5 elements, and since 0.19.2 at least 4 times the cores' share of their copies
+  inside them); x's core is their densest locus. Rounds repeat until the cores stop changing (at most 5). Where recruitment
+  leaves no significant core, the seed's own core stands. The fold floor: with thousands of copies a family a little denser
+  around centromeres passes the P alone. In the 26 maize NAM founders Retand and Tekay families of up to 18,000 copies at
+  1.4-3-fold joined the CRM signature and outnumbered its CRM families (in CML69, about 31,000 of 34,000 copies), the cores
+  widened (median 5.0 Mb, 2-3-fold), and the age choice compared peaks of different families (23 moves, 13 final calls
+  29-57 Mb off CentC). Every floor from 3 to 6 gives the same cores (median 2.6 Mb, 26-57-fold; 205 of
+  206 CRM families kept, recruited Retand and Tekay copies from about 470,000 to 2,400, 2 age moves); 4 is mid-plateau.
 - *Pooled seed* (`signature.pooled_candidates`), for families with few copies per chromosome. Where no CRM candidate exists
   and none reaches 10-fold, a family seeds if its core has P ≤ 0.05 on more than half of the chromosomes, Fisher's combination
   of the core P values of every chromosome holding a core is P ≤ 0.001 after Bonferroni over the file's families, ≥ 3 cores
@@ -137,8 +143,12 @@ satellite fails and its Tekay family decides; *Arabidopsis*' CEN180 passes and A
 
 **Satellites and TEs: what a decisive core does.**
 - *Rejects a satellite kind* (the families of one sequence) that agrees with no strong ≥ 10-fold core on most of the
-  chromosomes it is chosen on that hold one; the families are chosen again until none disagrees (`seq_rejected_family`, where
-  a rejected cluster of ≥ 20 kb lies outside the call).
+  chromosomes it is chosen on that hold one, or (since 0.19.1) with no strong core of any fold when the kind's own clusters
+  also fail the [one-per-chromosome test](#one-locus-per-chromosome-a-test-of-the-satellite-line-satkaryotypepy): below
+  10-fold the core alone is too weak, so the satellite must speak against itself too. Maize NAM lines whose CRM cores are
+  8-25 Mb at 2-3.5-fold (CML69, B97, Oh43) otherwise chose the knob repeat on every chromosome, its arrays tens of Mb from
+  the cores, and CentC on none. The families are chosen again until none disagrees (`seq_rejected_family`, where a
+  rejected cluster of ≥ 20 kb lies outside the call).
 - *Agrees:* a call that agrees with the core is at least `medium` (`te_concordant`; a chain of partial hits beside the core
   stays `low`), and the two caps above do not apply to it. A chromosome without a call takes the core, `medium`.
 - *Replaces* a weak call beside it (`weak_satellite`, long-unit, or under 50 kb of satellite: `weak_satellite_beside_core`),
@@ -156,7 +166,7 @@ satellite fails and its Tekay family decides; *Arabidopsis*' CEN180 passes and A
 
 **The age of the elements** (LTR_peel's insertion times, `K2P_T=`). Young copies concentrate in the cores more than old ones
 in nearly every CRM lineage and in Bryco; Athila, Retand and most Tekay show the reverse (reported in `te_signature.tsv`). Age
-is used twice:
+is used three ways:
 - *Choosing a core* (`signature.age_choice`): among comparable density peaks of the signature's elements (each ≥ half the
   highest, with 3 independent insertions, and itself a significant core), one significantly younger (one-sided Mann-Whitney
   P ≤ 0.01, Bonferroni over the peaks, ≥ 3 dated copies each) is the core (`te_age_core`). Copies insert into the active
@@ -165,6 +175,20 @@ is used twice:
 - *A second line for Hi-C* (`ageline.py`): where young copies lie in the cores of the other chromosomes more often than old
   ones (the premise, one-sided Fisher), younger copies at a strong validated Hi-C peak than at a `high` call (one-sided
   Mann-Whitney), both at P ≤ 0.01, let Hi-C move it (`moved_with_age`, or `moved_with_te+age` with an LTR core too).
+- *The young core* (`signature.young_cores`, `centromere.call_regions`): a core of all of a signature's copies spans the old
+  site and the new one where a centromere has moved. The youngest tenth of its dated copies over the genome (`TE_YOUNG_SHARE`,
+  ties at the cut in) have their own core on each chromosome, the young core, usable where it is significant and the premise
+  above holds in the genome (P ≤ 0.01, so only where young copies mark the cores). A usable young core of a strong core (a
+  decisive signature's, CRM or holding most of its elements on the chromosome, the cores that may replace a confident call)
+  moves the call there when its young copies mark it significantly more than the call and it lies apart from the call
+  (`young_core`, `medium`). Never on contig assemblies, and a core too thin to be significant has none. `young_core_elsewhere`
+  marks a usable young core apart from the final call that moved nothing: beside a core that is not strong, or with the
+  satellite parameter `young_move` False (default `TE_YOUNG_MOVE`, True), which reports only. `young_move` is in `params.json`
+  and the centromeres checkpoint's key, and has no command-line option (edit `TE_YOUNG_MOVE`). Fusion then reads the LTR line
+  at the young core for a `young_core` call, except the Hi-C stage's `te_hic_pair` and the cis line's LTR test, which still use
+  the full core, so a Hi-C move can shift such a call. In an exploratory analysis of the 26 maize NAM founders (future.md #85),
+  the densest 1-Mb window of each chromosome's CRM copies with identical LTRs lay within 1 Mb of CENH3 on 231-234 of 242
+  chromosomes, against 210 for the 0.19.2 call (chr5 6 to 25 of 25). One species, and the rule was chosen after seeing it.
 
 ## AT troughs (`atline.py`)
 
@@ -624,7 +648,7 @@ Every threshold is fixed, with its reason. cenfuse's are in `cenfuse/params.py`;
 | locus fold | 2 | a named heuristic: interspersed families 1.1-1.3, plant TE-derived arrays 2.5-3.4, satellites ≥ 15 |
 | LTR core | ≥ 3 independent insertion sites | three independent insertions make a locus (*Chlorella*'s centromeres hold a few elements each) |
 | LTR fold | 10 | measured without truth: in 42 polyploids whose best marker is not CRM, cores agree with independent FASTA-only calls at median 0.30 at or below 10-fold, 0.75 above |
-| LTR recruitment | ≥ 5 elements; ≤ 5 rounds | fewer cannot reach P ≤ 0.001; results do not depend on them (152-155 of 172 right cores over 1-4 rounds, 3-10 elements) |
+| LTR recruitment | ≥ 5 elements; ≤ 5 rounds; ≥ 4-fold | fewer cannot reach P ≤ 0.001; results do not depend on them (152-155 of 172 right cores over 1-4 rounds, 3-10 elements). Fold: the maize NAM cores are the same at every floor from 3 to 6 (0.19.2); not yet benchmarked outside maize |
 | age | 3 dated copies per site; peaks ≥ half the highest | as the three insertions of a core; the core's half-maximum |
 | AT troughs | 1-kb bins; 1-500-kb windows; troughs ≥ 5 windows apart; class ≤ 1.5 N | *Malassezia*'s 3-5-kb centromeres; the known regional centromeres; one centromere gives several close troughs; a named heuristic |
 | repeat density | 21-mers; windows 10-500 kb; a window half outside satellite arrays; 1 in 32 21-mers above 200 Mb; P ≤ 0.01 | odd K, chance recurrence ≤ 2e-4 in 0.5 Gb; one transposon copy fills a smaller window; a majority; memory; shuffles passed 6.5% at 0.05 |
@@ -651,7 +675,7 @@ Every threshold is fixed, with its reason. cenfuse's are in `cenfuse/params.py`;
 | LTR core floor | 3 independent insertion sites | 5 elements: missed *Chlorella*'s centromeres |
 | LTR elements without a lineage (fungi) | not used | pooled, they lifted the honesty cap in fish and *Oryza*, or qualified in 9 fish genomes without truth ([future.md #47](future.md#47-centromeric-retroelements-the-ltr-line-cannot-read)) |
 | several qualifying LTR candidates | CRM first, then the most specific | chromosomes with a core first: agreed less with independent satellite calls |
-| insertion age as a locator | only among comparable peaks, and as a second line for Hi-C | the young copies' core alone lies on CENH3 on 128 of 172 chromosomes, the density core on 155 |
+| insertion age as a locator | among comparable peaks (`te_age_core`); as a second line for Hi-C (`moved_with_age`); since 0.19.3 the young core, which moves a strong core's call only where the premise holds in the genome and its young copies mark it significantly more than the call (`young_core`) | the young copies' core alone in place of the density core: on CENH3 on 128 of 172 chromosomes with truth (0.13), the density core on 155. The gated young core is not yet benchmarked on the plant genomes (future.md #85) |
 | CpG dip inside a call | the deepest run below half the ±500-kb running median (level dip), else the deepest spread dip | the deepest bin: lands on array edges. The longest run below half the array median: on the CDR 52/90. The most prominent valley, its half-depth run (the earlier rule): on CENP-A 57/67 right calls in five truth genomes (deepest run 61/67, same width) |
 | CpG rotations | any offset | offsets at least a tenth of the chromosome away (the earlier rule): P ≤ 0.05 for 7%, 15% and 32% of null calls spanning 5%, 15% and 30% of their chromosome |
 | CpG gate pooling | Fisher's method over the references' P | the count of P ≤ 0.05 (binomial at 0.05, the earlier rule): with exact rotations it fails chimpanzee and gorilla (P 0.03), whose wide calls rarely reach 0.05 one by one |

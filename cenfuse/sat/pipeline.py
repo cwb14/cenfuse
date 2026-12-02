@@ -21,7 +21,7 @@ STAGES = ["seeds", "families", "annotate", "classify", "centromeres", "hor", "ou
 # results version per stage: bump a stage's version when its code can change that stage's outputs. A checkpoint's
 # fingerprint carries the highest version among its stage and the earlier ones, so a bump reruns that stage and
 # the later ones only.
-STAGE_VERSION = {"seeds": "0.11.0", "families": "0.12.0", "annotate": "0.13.0", "classify": "0.15.0",
+STAGE_VERSION = {"seeds": "0.11.0", "families": "0.12.0", "annotate": "0.13.0", "classify": "0.19.3",
                  "centromeres": "0.15.0", "hor": "0.3.0", "output": "0.15.0", "plot": "0.4.1"}
 # earliest stage each parameter affects; a stage's checkpoint fingerprint covers its own and all earlier stages'
 STAGE_PARAMS = {
@@ -36,7 +36,7 @@ STAGE_PARAMS = {
     "centromeres": ["low_sat_bp", "competing_ratio", "fallback_min_bp", "cen_assoc_frac", "min_gap_n",
                     "diffuse_min_len", "diffuse_max_frac", "lu_flank",
                     "lu_window", "lu_window_overlap", "lu_min_unit", "lu_max_unit", "lu_min_ident",
-                    "contig_end_bp"],
+                    "contig_end_bp", "young_move"],
     "hor": ["hor_ident", "hor_min_cov", "hor_max_len"],
     "output": ["tandem_min_len"],
     "plot": [],

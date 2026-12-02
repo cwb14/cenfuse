@@ -21,6 +21,8 @@ from dataclasses import dataclass
 
 import pandas as pd
 
+from .sat.te import te_place
+
 NO_HIC_TOL = 250_000            # prior: without Hi-C, a signal whose own place lies farther than this from the call
                                 # points elsewhere (with Hi-C: one bin); one bin at the usual Hi-C resolution
 SAT_KINDS = ("satellite", "weak_satellite", "long_unit_tandem")
@@ -28,8 +30,9 @@ LEFT_BEHIND = frozenset({"sat", "te"})      # rule 4: the places a moved or over
 NO_PEAK = (".", "none", "", "nan", "None")  # hic_anch_level where cenfuse records no Hi-C peak
 KIND = {"satellite": "satellite array", "weak_satellite": "small satellite array",
         "long_unit_tandem": "long tandem repeat"}
-# seq_flags of a satellite call an LTR core replaced (the array is in seq_overruled_*)
-OVERRULED = frozenset({"satellite_away_from_core", "satellite_beside_core", "minority_core", "weak_satellite_beside_core"})
+# seq_flags of a satellite call an LTR core replaced (the array is in seq_overruled_*); young_core: its young core did
+OVERRULED = frozenset({"satellite_away_from_core", "satellite_beside_core", "minority_core", "weak_satellite_beside_core",
+                       "young_core"})
 # the Hi-C readout the token `hic` in `support` names, by rule or flag (fuse._support); `against`: fuse._against
 CIS_SUPPORT = frozenset({"cis_agrees", "cis_only", "cis_trans_pair", "cis_end_pair"})
 HUB_SUPPORT = frozenset({"hic_denovo_only", "fold_pair", "align_pair", "at_denovo_pair"})
@@ -324,6 +327,8 @@ def _place(key: str, rec: dict) -> tuple[int, int] | None:
         return None                                      # Hi-C scored this chromosome but found no peak
     cols = SIGNALS[key].cols
     p = _iv(rec.get(cols[0]), rec.get(cols[1])) if cols else None
+    if key == "te":                                      # the young core where the young copies placed the call
+        p = te_place(rec.get("seq_flags", "."), p, _iv(rec.get("te_young_start"), rec.get("te_young_end")))[0]
     if p is None and key == "cpg":                       # no dip in the call's arrays: the dip on another array
         p = _iv(rec.get("cpg_alt_start"), rec.get("cpg_alt_end"))
     return p

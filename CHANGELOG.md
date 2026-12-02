@@ -4,6 +4,51 @@ What changed for users in each release, newest first, with the benchmark headlin
 [docs/benchmark.md](docs/benchmark.md). A *chromosome-run* is one chromosome in one benchmark run; *confident* = `high`
 or `medium`.
 
+## 0.19.3 (2026-12-02)
+
+- **The call moves to the young core.** A core drawn from all of a signature's LTR copies spans the old site and the new one
+  where a centromere has moved, while copies insert into the active centromere. The youngest tenth of the signature's dated
+  copies over the genome (`TE_YOUNG_SHARE`, ties in) now have a core of their own on each chromosome, the young core
+  (`young_start`, `young_end`, `young_elements`, `young_p`, `young_premise_p`, `young_usable` in `te_signature.tsv`). The call
+  moves there (flag `young_core`, `medium`) only when the chromosome's core is strong (a decisive signature's, CRM or holding
+  most of its elements on the chromosome, as for replacing a confident call), the assembly is not contigs, the young core is
+  significant, young copies mark the other chromosomes' cores in this genome (P <= 0.01), its young copies mark it
+  significantly more than the call, and the two are disjoint. With the satellite parameter `young_move` (default
+  `TE_YOUNG_MOVE`, True) False it only reports: `young_core_elsewhere` marks where the call would move, as it does beside a
+  core that is not strong. `young_move` is written to `params.json` and keys the centromeres checkpoint, so a folder made in
+  one mode is recomputed from centromeres in the other. It has no command-line option: edit `TE_YOUNG_MOVE` in
+  `cenfuse/sat/params.py`. `centromeres.tsv` gains `te_young_start`, `te_young_end`, `te_young_elements`,
+  `te_young_call_elements` and `te_young_call`. Fusion reads the LTR line at the young core for a `young_core` call, except the
+  Hi-C stage's `te_hic_pair` and the cis line's LTR test, which keep the full core. The evidence for the rule is not a run of
+  0.19.3. In an exploratory analysis of the 26 maize NAM founders (FASTA + LTR_peel, CENH3 as truth; future.md #85), the
+  densest 1-Mb window of each chromosome's CRM copies with identical LTRs lay within 1 Mb of CENH3 on 231-234 of 242
+  chromosomes, against 210 for the 0.19.2 call (chr5 6 to 25 of 25). The rule was chosen after seeing that data, on one
+  species. **Not benchmarked on the plant genomes**: run the plant benchmark before release (future.md #85).
+- A satellite folder made by an earlier version is recomputed from classify when a run resumes it (results version 0.19.3),
+  so its calls and `te_signature.tsv` always come from one version. The search stages are kept.
+- `te_call_elements` and `te_core_elements` write a count of 0 as `0`, no longer `.` (`centromeres.tsv` and the satellite
+  engine's summary). `.` now means only that the count does not apply.
+
+## 0.19.2 (2026-12-01)
+
+- **LTR recruitment needs enrichment, not only significance.** A family joins the signature only when at least 4 times the
+  cores' share of its copies lies inside them (`TE_RECRUIT_FOLD`). Before, a family of thousands of copies a little denser
+  around centromeres passed on count alone. In the 26 maize NAM founders (FASTA + LTR_peel, no truth) Retand and Tekay families
+  at 1.4-3-fold outnumbered the CRM families, widened the cores and made the age choice compare different families. With the
+  floor, 221 of 260 calls are unchanged from 0.19.1, 13 move 29-57 Mb back onto CentC (chr8 in 6 lines, chr6 in 4, chr10 in 2,
+  chr2 in 1), `high` calls go from 196 to 204 and calls wider than 3 Mb from 15 to 8. 18 CentC calls become the 1.5-4 Mb CRM core
+  0.1-2.4 Mb beside them (`satellite_beside_core`), which no NAM truth can yet check (future.md #82). Genomes without an LTR
+  signature are unaffected. **Not benchmarked on the plant genomes**: run the plant benchmark before release (future.md #83).
+
+## 0.19.1 (2026-12-01)
+
+- **A CRM core under 10-fold may reject a satellite family that also fails the one-per-chromosome test.** Before, only cores of
+  at least 10-fold could reject a family, so broad maize cores (2-3.5-fold) let the knob repeat be chosen over CentC on every
+  chromosome of 13 NAM founders, and the cores then replaced its calls with 5-25 Mb windows. Over the 26 founders CentC-backed
+  calls go from 201 to 244 of 260 and calls wider than 3 Mb from 59 to 15. A family that passes the test is never rejected by
+  a low-fold core. The 12 vertebrate benchmark genomes replayed with their `tes/` give identical families and calls (none has an
+  LTR signature). **Not benchmarked on the plant genomes**: run the plant benchmark before release.
+
 ## Docs update (2026-11-23, no new version)
 
 - **LTRquest is now [LTR_peel](https://github.com/cwb14/LTR_peel).** The `tes/` recipe is LTR_peel at its defaults

@@ -795,3 +795,71 @@ def test_cpg_alone_against_a_call_hic_agrees_with_costs_one_level_of_the_raise()
     d = fuse.decide(e)
     assert d["call"] == (1_000_000, 1_400_000) and d["confidence"] == "medium" and "hic" in d["support"]
     assert d["against"] == ["cpg"] and d["relation"] == "contested" and d["rule"] == "hic_agrees"
+
+
+YOUNG_HEAD = ("chrom\tchrom_len\tcen_start\tcen_end\tevidence\tconfidence\tflags\tmain_family\tcen_sat_bp\tte_clade\t"
+              "te_core_start\tte_core_end\tte_core_elements\tte_call_elements")
+YOUNG_COLS = ["te_young_start", "te_young_end", "te_young_elements", "te_young_call_elements", "te_young_call"]
+
+
+def _young_run(tmp_path, flags: str, young: bool = True, conf: str = "medium", peak: int | None = None):
+    """A summary row whose call is the young core (1-1.4 Mb) and whose core of all the copies lies 19 Mb away: from the summary
+    through seqcalls and Run.evidences to the decision and the fused row; peak: a strong validated Hi-C peak (one bin)."""
+    from cenfuse.pipeline import Run
+    head = YOUNG_HEAD + ("\t" + "\t".join(YOUNG_COLS) if young else "") + "\n"
+    row = f"c1\t50000000\t1000001\t1400000\tretrotransposon\t{conf}\t{flags}\t.\t0\tCRM\t20000001\t21000000\t300\t2"
+    d = tmp_path / f"{flags}_{conf}_{peak}"
+    d.mkdir()
+    (d / "G_centromere_summary.tsv").write_text(head + row + ("\t1000001\t1400000\t40\t1\tarray" if young else "") + "\n")
+    (d / "G_satellite_arrays.gff").write_text("##gff-version 3\n")
+    evs = Run.evidences(None, seqcalls.read(d, "G", {"c1": 50_000_000}), {}, None)
+    if peak is not None:
+        evs[0].hic = dict(bin_size=BIN, gate_pass=True, anch_strong=True, anch_level="high", anch_peak_start=peak,
+                          anch_peak_end=peak + BIN, anch_core_start=peak, anch_core_end=peak + BIN)
+    dec = fuse.decide(evs[0])
+    return dec, fuse.table(evs, [dec]).iloc[0]
+
+
+def test_the_young_core_reaches_the_table(tmp_path):
+    """te_young_start/te_young_end are 1-based inclusive like te_start/te_end, the counts and te_young_call as given, all five
+    beside the LTR core's columns; a summary made before the columns existed (a replay with --satellite-dir) gives '.'."""
+    _, r = _young_run(tmp_path, "young_core")
+    assert (r.te_start, r.te_end) == (20_000_001, 21_000_000)
+    assert r[YOUNG_COLS].tolist() == [1_000_001, 1_400_000, 40, 1, "array"]
+    cols = list(fuse.FUSED_COLS)
+    assert cols[cols.index("te_call_elements") + 1:][:5] == YOUNG_COLS
+    _, r = _young_run(tmp_path, "satellite_away_from_core", young=False)
+    assert (r.te_start, r.te_core_elements) == (20_000_001, 300)
+    assert r[YOUNG_COLS].tolist() == [".", ".", ".", ".", "."]
+    e = ev()                                                    # an Evidence built without the young keys
+    assert fuse.row(e, fuse.decide(e))["te_young_call"] == "." and fuse.row(e, fuse.decide(e))["te_young_start"] == "."
+
+
+def test_a_call_its_young_copies_placed_is_judged_against_the_young_core(tmp_path):
+    """A young_core call is the young core, which may lie farther from the core of all the copies than either is wide: the
+    LTR line placed it, so it supports the call and is not against it. The same call without the flag is judged against the
+    core, as before."""
+    d, _ = _young_run(tmp_path, "young_core")
+    assert d["call"] == (1_000_000, 1_400_000) and "te" in d["support"] and "te" not in d["against"]
+    d, _ = _young_run(tmp_path, "satellite_away_from_core")
+    assert d["call"] == (1_000_000, 1_400_000) and "te" in d["against"] and "te" not in d["support"]
+
+
+def test_hic_sees_the_young_core_as_the_te_line_of_a_call_the_young_copies_placed(tmp_path):
+    """_te_near reads the young core too (sat.te.te_place): a strong Hi-C peak at the core of all the copies, far from the young
+    core, gets no TE second line against a young_core call. A high call is then contested, not moved; a medium one is moved
+    by Hi-C alone, and the TE line, at the young core, is against the move. Without the flag the core is the second line."""
+    peak = 20_250_000                                           # inside the core of all the copies (20-21 Mb)
+    d, _ = _young_run(tmp_path, "young_core", conf="high", peak=peak)
+    assert d["second"] == [] and d["call"] == (1_000_000, 1_400_000) and d["relation"] == "contested"
+    assert "te" in d["support"] and d["against"] == ["hic"]
+    d, _ = _young_run(tmp_path, "satellite_away_from_core", conf="high", peak=peak)
+    assert d["second"] == ["te"] and d["call"] == (peak, peak + BIN) and d["relation"] == "offset"
+    d, r = _young_run(tmp_path, "young_core", conf="medium", peak=peak)
+    assert d["call"] == (peak, peak + BIN) and d["second"] == [] and "te" in d["against"] and "te" not in d["support"]
+    from cenfuse import interpret
+    ctx = dict(unit={}, sat_bp=lambda c, s, e: 0, marker="CRM", decisive=True, hic=True, tes=True)
+    cav = interpret.caveat(r, ctx)                              # the caveat names where the TE line is: the young core
+    assert "the youngest CRM copies cluster elsewhere (1.00-1.40 Mb)" in cav and "20.00-21.00" not in cav
+    d, _ = _young_run(tmp_path, "satellite_away_from_core", conf="medium", peak=peak)
+    assert d["second"] == ["te"] and "te" in d["support"] and "te" not in d["against"]

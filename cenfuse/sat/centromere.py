@@ -9,14 +9,15 @@ from . import longunit
 from .classify import end_zone, make_clusters, terminal_bp
 from .genomes import count_in
 from .params import TE_CENTROMERIC_CLADE, TE_DERIVED_FRAC
-from .te import agrees, elements_in, gap, overrules
+from .te import agrees, contradicts, elements_in, gap, overrules
 from .util import log, union_bp
 
 REG_COLS = ["chrom", "chrom_len", "cen_start", "cen_end", "evidence", "confidence", "flags", "main_family",
             "main_family_bp", "sat_bp", "second_cluster_bp", "cen_families", "n_gaps", "gap_bp", "n_genes",
             "gene_ratio", "te_clade", "te_core_start", "te_core_end", "alt_start", "alt_end", "overruled_start",
             "overruled_end", "overruled_family", "te_core_elements", "te_call_elements", "rejected_family",
-            "rejected_start", "rejected_end"]
+            "rejected_start", "rejected_end", "te_young_start", "te_young_end", "te_young_elements",
+            "te_young_call_elements", "te_young_call"]
 LOWER = {"high": "medium", "medium": "low", "low": "low"}
 RANK = {"low": 0, "medium": 1, "high": 2}
 EMPTY = np.zeros(0, np.int64)
@@ -303,7 +304,22 @@ def call_regions(genome, arrays, primary: set, genes, seed_rows, tmpdir, threads
     not_one: the centromeric satellites failed the one-per-chromosome test (finalize). weak_cores: {chrom: core} of a decisive
     signature where its core is too thin to be significant: such a core is the better candidate where nothing else stands, on a
     chromosome without a call or with a satellite call of a family that failed the test. The call stays low (weak_core; potato:
-    right on chr04, chr09 and chr12, whose satellite calls were not)."""
+    right on chr04, chr09 and chr12, whose satellite calls were not).
+    A usable young core (signature.young_cores: the core of the signature's youngest copies, significant, in a genome whose young
+    copies mark its cores) of a strong core of a decisive signature (the per-chromosome decisive that keeps minority_core off
+    a confident call) moves the call there, after every rule above, when it is disjoint from the call and its young copies
+    mark it significantly more than the call (te.contradicts; young_core, medium as a strong core's call). The call it tests
+    is the call as the rules above left it: the satellite or long-unit call, or the core's call (which replaced it, or stood
+    where there was none). The original satellite or long-unit call is kept in overruled_* where it lies apart from the young
+    core; one the young core overlaps is not overruled. Copies insert into the active centromere, so the youngest mark where
+    it is now, while a core of all the copies spans an old site and the new one (in an exploratory analysis of the 26 maize
+    NAM genomes, future.md #85, the densest 1-Mb window of each chromosome's youngest 2-20% of CRM copies by K2P_T lay within
+    1 Mb of CENH3 on 229-231 of 242 chromosomes, against 210 for the 0.19.2 call). Only a significant core's young core
+    counts: a thin core (weak_core) brings none. Never on borrowed genomes; p.young_move False (TE_YOUNG_MOVE) reports only.
+    A usable young core disjoint from the final call that moved nothing (report only, a core that is not strong, a signature
+    that only flags) is flagged young_core_elsewhere.
+    te_young_elements, te_young_call_elements: the two counts of the young test, young copies in the young core and in the
+    call it tested; te_young_call: that call was the array (a satellite or long-unit call) or the core's call."""
     clade, cores, decisive = te if te else (None, {}, False)
     per_chrom = per_chrom or {}
     tmpdir.mkdir(parents=True, exist_ok=True)
@@ -336,14 +352,23 @@ def call_regions(genome, arrays, primary: set, genes, seed_rows, tmpdir, threads
     lu = longunit.detect(genome.fasta, targets, longunit.build_masks([arrays, seed_rows]), tmpdir, threads, p)
     rows = {}
     lu_by = dict(tuple(lu.groupby("chrom"))) if len(lu) else {}
+    usable_young = sum(bool((x.get("young") or {}).get("usable")) for x in cores.values())
+    if usable_young:
+        log.info(f"centromeres: {genome.name}: {usable_young} usable young cores; " +
+                 ("reported only (young_move False)" if not p.young_move else "reported only (contig assembly)" if borrowed
+                  else "they may move calls (young_core)"))
     with pysam.FastaFile(str(genome.fasta)) as fa:
         for c, L in genome.chroms.items():
             gc = None if genes is None else genes.get(c, EMPTY)
             call = sat[c]
             if call is None and not borrowed:
                 call = longunit_call(lu_by.get(c, lu.iloc[:0]), L, gc, gd, p)
+            orig = call                                          # the satellite or long-unit call, before any core rule
             te_flag, core = None, cores.get(c)
+            young = (core or {}).get("young")                    # signature.young_cores: where the youngest copies gather
+            usable = bool(young and young["usable"])             # (taken here: a thin core below brings none)
             decisive_all, decisive = decisive, bool(decisive and (core or {}).get("strong", True))
+            strong = decisive                                    # a strong core of a decisive signature: only its young core moves
             if core:
                 if call and decisive and not borrowed and weak_call(call, p) and \
                         agrees(call["cen_start"], call["cen_end"], core) and \
@@ -377,8 +402,20 @@ def call_regions(genome, arrays, primary: set, genes, seed_rows, tmpdir, threads
             thin = (weak_cores or {}).get(c) if decisive_all and not core and not borrowed else None
             if thin and (call is None or (not_one and call["evidence"] in ("satellite", "weak_satellite"))):
                 te_flag, call, core, decisive = "weak_core", te_call(thin, call) if call else te_call(thin), thin, False
+            tested = call                                        # the call the young test compares: as the rules left it
+            if usable and call and strong and not borrowed and p.young_move and \
+                    gap(call["cen_start"], call["cen_end"], young["start"], young["end"]) > 0 and \
+                    contradicts(call["cen_start"], call["cen_end"], young):
+                # the centromere is where the youngest copies inserted; an array the young core overlaps is not overruled
+                left = orig if orig and gap(orig["cen_start"], orig["cen_end"], young["start"], young["end"]) > 0 else None
+                te_flag, call = "young_core", te_call(young, left)
+            moved = te_flag == "young_core"
             rows[c] = finalize(c, L, call, fa, gc, (len(gc) / L) if gc is not None else None, p, borrowed,
                                te_flag, capped, decisive, acro, not_one)
+            if usable and not moved and rows[c]["evidence"] != "none" and \
+                    gap(rows[c]["cen_start"], rows[c]["cen_end"], young["start"], young["end"]) > 0:
+                rows[c]["flags"] = "young_core_elsewhere" if rows[c]["flags"] in (".", "") else \
+                    rows[c]["flags"] + ",young_core_elsewhere"   # report only, or a call the young copies may not move
             if core and core.get("age_from") and rows[c]["evidence"] != "none":      # signature.age_choice: the youngest of several comparable peaks
                 rows[c]["flags"] = "te_age_core" if rows[c]["flags"] in (".", "") else rows[c]["flags"] + ",te_age_core"
             if core:
@@ -389,6 +426,13 @@ def call_regions(genome, arrays, primary: set, genes, seed_rows, tmpdir, threads
                     over = rows[c].get("overruled_start", ".")
                     iv = (over, rows[c]["overruled_end"]) if over != "." else (rows[c]["cen_start"], rows[c]["cen_end"])
                     rows[c].update(te_core_elements=int(core["k"]), te_call_elements=elements_in(*iv, core))
+            if young and young["significant"]:
+                # the two counts of the young test: the young core, and the call it tested (an array or a core's call)
+                k = elements_in(tested["cen_start"], tested["cen_end"], young) if tested else None
+                rows[c].update(te_young_start=int(young["start"]), te_young_end=int(young["end"]),
+                               te_young_elements=int(young["k"]), te_young_call_elements="." if k is None else k,
+                               te_young_call="." if tested is None else
+                               "core" if tested["evidence"] == "retrotransposon" else "array")
             decisive = decisive_all
     log.debug(f"centromeres: {genome.name}: {len(lu)} long-unit arrays")
     return rows, lu

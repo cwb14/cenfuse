@@ -14,6 +14,7 @@ import pandas as pd
 from .famline import MIN_COPIES
 from .hicfuse import END_ZONE
 from .params import GATE_MIN_REF, GATE_P
+from .sat.te import te_place
 from .util import gap, poisson_binomial_sf
 
 COLS = ["line_a", "line_b", "chromosomes", "agree", "expected", "p", "verdict"]
@@ -43,7 +44,9 @@ def line_calls(r) -> dict:
     """Where each line puts the centromere on one chromosome (a row of the centromeres table): {line: (start, end)}."""
     over = _iv(getattr(r, "seq_overruled_start", "."), getattr(r, "seq_overruled_end", "."))
     sat = over or (_iv(r.seq_start, r.seq_end) if r.seq_evidence in ("satellite", "weak_satellite") else None)
-    out = dict(satellite=sat, ltr=_iv(r.te_start, r.te_end),
+    ltr = te_place(getattr(r, "seq_flags", "."), _iv(r.te_start, r.te_end),       # the young core where it placed the call
+                   _iv(getattr(r, "te_young_start", "."), getattr(r, "te_young_end", ".")))[0]
+    out = dict(satellite=sat, ltr=ltr,
                hic_anchored=_iv(r.hic_anch_peak_start, r.hic_anch_peak_end),
                hic_prior_free=_iv(r.hic_denovo_peak_start, r.hic_denovo_peak_end),
                fold=_iv(r.fold_core_start, r.fold_core_end), alignment=_iv(r.align_core_start, r.align_core_end),

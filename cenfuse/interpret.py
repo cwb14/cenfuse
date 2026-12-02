@@ -20,6 +20,7 @@ from .morphology import levan
 from .params import AXIS_LEAN_P, FC_LEVEL
 from .runtime import atomic_write_text
 from .sat.params import LEN_TOL
+from .sat.te import te_place
 from .seqcalls import bp_by_role
 
 CEN_ROLES = ("centromeric", "cen_associated")
@@ -72,6 +73,15 @@ def _years(x) -> str:
         return "?"
 
 
+def _te_place(r) -> tuple:
+    """The LTR line's place for this row's call, 1-based ((None, None) without a core), and how to name it: the young core
+    where the young copies placed the sequence call (sat.te.te_place, as fusion read it), else the core."""
+    core = _int(getattr(r, "te_start", None)), _int(getattr(r, "te_end", None))
+    young = _int(getattr(r, "te_young_start", None)), _int(getattr(r, "te_young_end", None))
+    iv, is_young = te_place(getattr(r, "seq_flags", "."), None if None in core else core, None if None in young else young)
+    return (iv or (None, None)), (f"the youngest {r.te_clade} copies cluster" if is_young else f"the {r.te_clade} core lies")
+
+
 def _cis_trans(r) -> bool:
     """The row's cis signal was tested by Hi-C's trans contacts (hicfuse.cis_trans_line), not by LTR cores."""
     return str(getattr(r, "cis_test", ".")) == "trans"
@@ -102,12 +112,15 @@ def basis(r, ctx: dict) -> str:
         elif ev == "long_unit_tandem":
             out.append(f"long-unit tandem array, {size(ctx['sat_bp'](r.chrom, s, e))} of satellite in the call")
         elif ev == "retrotransposon":
-            replaced = sflags & {"weak_satellite_beside_core", "satellite_away_from_core", "satellite_beside_core", "minority_core"}
+            replaced = bool(sflags & {"weak_satellite_beside_core", "satellite_away_from_core", "satellite_beside_core",
+                                      "minority_core", "young_core"})  # young_core: an array it overlaps is not recorded
+            # in overruled_*, so its row cannot tell that array from none: a young_core call never claims no satellite call
             seed = getattr(r, "te_seed", ".")
             k, n = _int(getattr(r, "te_core_elements", None)), _int(getattr(r, "te_chrom_elements", None))
             out.append(f"{r.te_clade} retrotransposon core" + ("" if replaced else " (no satellite call)") +
                        (f", signature seeded by {seed}" if seed not in (".", r.te_clade, None) else "") +
-                       (f", {k} of its {n} elements here" if k is not None and n else ""))
+                       (f", {k} of its {n} elements here" if k is not None and n and "young_core" not in sflags
+                        else ""))                      # a young_core call is the young core: its counts follow
         if "weak_satellite_beside_core" in sflags:
             out.append(f"the {r.te_clade} core replaced a weak satellite array beside it" + where)
         if "satellite_away_from_core" in sflags:
@@ -117,6 +130,19 @@ def basis(r, ctx: dict) -> str:
                        f"{r.te_clade} elements" + where)
         if "minority_core" in sflags:
             out.append(f"the {r.te_clade} core replaced a low-confidence satellite array elsewhere" + where)
+        if "young_core" in sflags:          # the two counts of the young test and the call it tested (older tables: absent)
+            ky, jy = (x if x is not None and x >= 0 else None for x in       # missing: '.', NaN, absent or -1
+                      (_int(getattr(r, "te_young_elements", None)), _int(getattr(r, "te_young_call_elements", None))))
+            vs = str(getattr(r, "te_young_call", "."))
+            te_iv = _int(getattr(r, "te_start", None)), _int(getattr(r, "te_end", None))   # the core call, not the line's place
+            against = "" if jy is None else (
+                f" against {jy} in the array it replaced{where}" if vs == "array" else
+                f" against {jy} in the core call it replaced" + (f" ({interval(*te_iv)})" if None not in te_iv else "")
+                if vs == "core" else "")                 # never a count without the call it was counted in
+            out.append(f"the youngest {r.te_clade} copies" + (f", {ky} here{against}," if ky is not None else "") +
+                       " moved the call to their own cluster")
+        if "young_core_elsewhere" in sflags:
+            out.append(f"the youngest {r.te_clade} copies cluster away from the call")
         if "te_age_core" in sflags:
             out.append(f"the {r.te_clade} core is the youngest of several comparable peaks of the signature's copies on this chromosome")
         if "hic_chose_alt" in flags:
@@ -258,12 +284,12 @@ def caveat(r, ctx: dict) -> str:
         cl = r.te_clade if _toks(r.te_clade) else "LTR"
         out.append(f"the {cl} line rejected {r.seq_rejected_family}, whose array at {interval(*rej)} lies away from the "
                    f"{cl} cores on most chromosomes")
-    te_iv = (_int(r.te_start), _int(r.te_end))
+    te_iv, te_lies = _te_place(r)
     alt_iv = (_int(r.seq_alt_start), _int(r.seq_alt_end))
     te_in_alt = None not in te_iv + alt_iv and te_iv[0] <= alt_iv[1] and te_iv[1] >= alt_iv[0]
     if r.call_source == "sequence" and "competing_cluster" in sflags and "hic_chose_alt" not in flags and "at_chose_alt" not in flags:
         alt = f" ({interval(*alt_iv)})" if alt_iv[0] is not None else ""
-        where = f", where the {r.te_clade} core lies" if te_in_alt else ""
+        where = f", where {te_lies}" if te_in_alt else ""
         out.append(f"another satellite cluster{alt} competes{where}: the sequence cannot tell which is active")
         hint = "CENP-A/CENH3 data would decide" + ("" if ctx["tes"] else ", or an LTR core (tes/; plants)") + \
             ("" if ctx["hic"] else ", or Hi-C when mappable DNA separates them")
@@ -299,8 +325,8 @@ def caveat(r, ctx: dict) -> str:
             out.append("near a chromosome end")
         if "gene_rich" in sflags:
             out.append("gene-rich for a centromere")
-        if "te_discordant" in sflags and _int(r.te_start) is not None and not te_in_alt:
-            out.append(f"the {r.te_clade} core lies elsewhere ({interval(r.te_start, r.te_end)})")
+        if "te_discordant" in sflags and te_iv[0] is not None and not te_in_alt:
+            out.append(f"{te_lies} elsewhere ({interval(*te_iv)})")
     elif r.call_source == "composition":
         if not {"rep_only", "fam_only", "fam_over_low"} & flags:     # the repeat lines' calls say theirs below
             out.append("a GC trough says where the sequence is AT-rich, not where the kinetochore sits")
@@ -343,8 +369,7 @@ def caveat(r, ctx: dict) -> str:
         out.append(f"validated Hi-C's peak{peak} lies beside the call, within Hi-C's resolution, so it neither supports nor "
                    f"opposes it")
     if "te" in against and not ("te_discordant" in sflags and r.call_source == "sequence") and not te_in_alt:
-        out.append(f"the {r.te_clade} core lies elsewhere" + (f" ({interval(r.te_start, r.te_end)})"
-                                                              if _int(r.te_start) is not None else ""))
+        out.append(f"{te_lies} elsewhere" + (f" ({interval(*te_iv)})" if te_iv[0] is not None else ""))
     if "hic" in against and "hic_offset" not in flags and "hic_denovo_offset" not in flags and \
             not ("cis_elsewhere" in flags and str(getattr(r, "hic_gate", ".")) != "pass"):     # the cis line said it above
         out.append(f"validated Hi-C points elsewhere{peak}")

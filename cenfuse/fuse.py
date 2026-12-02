@@ -120,14 +120,15 @@ from .famline import MIN_COPIES as FAM_MIN_VOTES
 from .hicfuse import END_ZONE, SUPPORT_LEVELS, clean_peak, visible_gap
 from .ageline import AGE_ALPHA
 from .params import AXIS_LEAN_P, GATE_MIN_REF, HIC_FAR_BINS, HIC_TOL_BINS, MAX_RAISE, SAT_SUPPORT_BP
-from .sat.te import agrees
+from .sat.te import agrees, te_place
 from .util import gap, level_shift
 
 FUSED_COLS = ["chrom", "chrom_len", "start", "end", "length", "call_source", "relation", "confidence", "support",
               "against", "flags", "rule", "offset_bp", "seq_start", "seq_end", "seq_evidence", "seq_confidence", "seq_flags",
               "seq_alt_start", "seq_alt_end", "seq_overruled_start", "seq_overruled_end", "seq_rejected_family",
               "seq_rejected_start", "seq_rejected_end", "seq_spacing", "main_family", "te_clade", "te_seed",
-              "te_start", "te_end", "te_share", "te_chrom_elements", "te_core_elements", "te_call_elements", "at_gate", "at_start", "at_end",
+              "te_start", "te_end", "te_share", "te_chrom_elements", "te_core_elements", "te_call_elements", "te_young_start",
+              "te_young_end", "te_young_elements", "te_young_call_elements", "te_young_call", "at_gate", "at_start", "at_end",
               "at_gc", "rep_gate", "rep_start", "rep_end", "rep_density", "fam_gate", "fam_start", "fam_end", "fam_votes", "hic_gate", "hic_gate_k", "hic_gate_n",
               "hic_gate_p", "hic_gate_refs", "hic_end_k", "hic_end_n",
               "hic_anch_peak_start", "hic_anch_peak_end", "hic_anch_core_start", "hic_anch_core_end", "hic_anch_level",
@@ -147,7 +148,9 @@ class Evidence:
                               # cluster, -1 = none); overruled_start/overruled_end (the call a TE core replaced: with
                               # a decisive CRM core a satellite, weak-satellite or long-unit call, with a core of any
                               # clade a long-unit call away from it; -1 = none): reported only, never a candidate for
-                              # the call
+                              # the call; te_young_start/te_young_end (the young core, -1 = none; where the flag
+                              # young_core moved the call there, it is the TE line's place: te_iv);
+                              # te_young_elements, te_young_call_elements, te_young_call (the young test: reported only)
     te: dict | None           # clade, start, end, decisive (the marker clade's core)
     hic: dict | None          # one row of the hicfuse table, or None (no Hi-C, or not a callable chromosome)
     meth: dict | None = None  # item -> {'label', 'score'} pooled over samples (methfuse.support), or None
@@ -220,9 +223,21 @@ def _peak_far(ev: Evidence, iv) -> bool:
                 and (core is None or _vgap(ev, core, iv, False) > _bins(ev, HIC_TOL_BINS)))
 
 
+def te_iv(ev: Evidence):
+    """The LTR line's place on this chromosome (sat.te.te_place): the young core where the young copies placed the sequence
+    call (seq flag young_core), else the core; None without a core."""
+    if not ev.te:
+        return None
+    young = _iv(ev.seq, "te_young_start", "te_young_end") if int(ev.seq.get("te_young_start", -1)) >= 0 else None
+    return te_place(ev.seq.get("flags", ""), (int(ev.te["start"]), int(ev.te["end"])), young)[0]
+
+
 def _te_agrees(ev: Evidence, iv) -> bool:
-    """The satellite engine's rule (gap at most the wider interval's width): used for kept sequence calls, as that engine does."""
-    return bool(ev.te and iv and agrees(iv[0], iv[1], dict(start=ev.te["start"], end=ev.te["end"])))
+    """The satellite engine's rule (gap at most the wider interval's width): used for kept sequence calls, as that engine does.
+    The line's place is te_iv: a call the young copies placed is judged against its young core, so the LTR line that
+    placed it is not against it."""
+    t = te_iv(ev)
+    return bool(t and iv and agrees(iv[0], iv[1], dict(start=t[0], end=t[1])))
 
 
 def _te_decides(ev: Evidence) -> bool:
@@ -231,8 +246,9 @@ def _te_decides(ev: Evidence) -> bool:
 
 
 def _te_near(ev: Evidence, iv, n: int) -> bool:
-    """The TE core within n mappable Hi-C bins of iv (one fixed tolerance for both places a move compares)."""
-    return bool(ev.te and iv and _vgap(ev, (ev.te["start"], ev.te["end"]), iv, False) <= _bins(ev, n))
+    """The TE line's place (te_iv) within n mappable Hi-C bins of iv (one fixed tolerance for both places a move compares)."""
+    t = te_iv(ev)
+    return bool(t and iv and _vgap(ev, t, iv, False) <= _bins(ev, n))
 
 
 DENOVO_UNCLEAN = ("not_converged", "cycle_unstable")     # with NOT_STRONG_FLAGS: a prior-free call that is not clean
@@ -928,6 +944,9 @@ def row(ev: Evidence, d: dict) -> dict:
         te_share=round(ev.te["share"], 3) if ev.te and ev.te.get("share") is not None else na,
         te_chrom_elements=ev.te.get("n", na) if ev.te else na,
         te_core_elements=end(ev.seq.get("te_core_elements")), te_call_elements=end(ev.seq.get("te_call_elements")),
+        te_young_start=one(ev.seq.get("te_young_start")), te_young_end=end(ev.seq.get("te_young_end")),
+        te_young_elements=end(ev.seq.get("te_young_elements")),
+        te_young_call_elements=end(ev.seq.get("te_young_call_elements")), te_young_call=ev.seq.get("te_young_call") or na,
         at_gate=("pass_hic" if ev.at.get("validated") else ev.at["status"]) if ev.at else na,
         # the trough the line placed this call at: its deepest interior one where the deepest lay at an end (at_interior)
         at_start=one(ev.at["inner_start" if inner else "start"]) if ev.at else na,

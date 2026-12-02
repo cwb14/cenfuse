@@ -57,3 +57,13 @@ def test_the_repeat_lines_take_chance_over_their_span_and_drop_empty_family_wind
     assert "families" not in d and "repeats" in d
     d = linetests.line_calls(next(pd.DataFrame([{k: v for k, v in rows[0].items() if k != "fam_votes"}]).itertuples(index=False)))
     assert "families" in d                                     # a table without the column: every window, as before
+
+
+def test_the_ltr_line_of_a_young_core_call_is_its_young_core():
+    """Where the young copies placed the sequence call (young_core), the LTR line's place is the young core (sat.te.te_place);
+    a table made before the young columns existed keeps the core."""
+    base = dict(_row((1, 10), (500, 600), evidence="retrotransposon"), te_young_start="101", te_young_end="200")
+    r = pd.DataFrame([dict(base, seq_flags="young_core"), dict(base, seq_flags="satellite_away_from_core"),
+                      _row((1, 10), (500, 600), evidence="retrotransposon")])
+    got = [linetests.line_calls(x)["ltr"] for x in r.itertuples(index=False)]
+    assert got == [(100, 200), (500, 600), (500, 600)]

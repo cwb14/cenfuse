@@ -88,6 +88,20 @@ def test_recruitment_is_leave_one_chromosome_out(tmp_path):
     assert "only_c1" not in {t2.families[f] for f in S.recruit(t2, seed["cores"])[c1][1]}
 
 
+def test_recruitment_skips_a_large_family_only_mildly_enriched_in_the_cores(tmp_path):
+    """A family of thousands of copies a little denser in the cores (maize NAM CML69: a Retand family of 17,832 copies at
+    1.5-fold) is significant by count alone; recruited, it outnumbers the CRM families and widens the cores 5-fold."""
+    rng = np.random.default_rng(2)
+    rows = open(genome(tmp_path)).readlines()[1:]
+    for c in CHROMS:                                          # ~2-fold in the seed's cores: P ~ 1e-9 over 7 chromosomes
+        rows += dispersed(c, 400, "Retand", "peri", rng) + clustered(c, 5, "Retand", "peri", step=40_000)
+    t = S.load_table(write(tmp_path, rows), CHROMS)
+    seed = S.seed_of(S.candidates(t), len(t.names))
+    for k, (core, fams) in S.recruit(t, seed["cores"]).items():
+        names = {t.families[f] for f in fams}
+        assert {"fam1", "fam2"} <= names and "peri" not in names
+
+
 def test_signature_cores_lie_at_the_centromeres(tmp_path):
     s = S.build(genome(tmp_path), CHROMS)
     assert s.level == "family" and s.seed == "fam1" and s.lineage == "Tekay" and not s.crm
@@ -313,3 +327,185 @@ def test_a_signature_whose_cores_are_not_specific_only_flags():
                         cores={f"c{i}": dict(significant=True, share=0.2, fold=1.5) for i in range(1, 5)}, candidates=[])
     S.decisive(broad)
     assert not broad.decisive and "1.5-fold on their chromosomes" in broad.why
+
+
+YL = 40_000_000
+YCHROMS = {f"c{i}": YL for i in range(1, 6)}
+OLD_AT, YOUNG_AT = 10_000_000, 30_000_000
+
+
+def _moved(tmp_path, young=None, arm_zeros=0):
+    """CRM fam1 on five 40-Mb chromosomes whose centromeres all moved: a dense old cluster at 10 Mb (40 copies, 2 My), a smaller
+    cluster of young copies at 30 Mb (20 copies of age 0, under half as dense: age_choice keeps the old one; young: {chrom: copies}
+    to change that) and 70 older copies along the arms (3-6 My), so the cores hold the younger half of the copies (the premise
+    holds). arm_zeros: age-0 copies added along each chromosome's arms."""
+    rng = np.random.default_rng(7)
+    rows = []
+    for c in YCHROMS:
+        rows += [line(c, OLD_AT - 200_000 + i * 10_000, "CRM", "fam1", 2_000_000) for i in range(40)]
+        rows += [line(c, YOUNG_AT - 400_000 + i * 40_000, "CRM", "fam1", 0) for i in range((young or {}).get(c, 20))]
+        rows += [line(c, int(s), "CRM", "fam1", int(a))
+                 for s, a in zip(rng.integers(0, YL - 6000, 70), rng.integers(3_000_000, 6_000_000, 70))]
+        rows += [line(c, int(s), "CRM", "fam1", 0) for s in rng.integers(0, YL - 6000, arm_zeros)]
+    return write(tmp_path, rows)
+
+
+def _table_rows(path):
+    head, *rows = open(path).read().splitlines()
+    return [dict(zip(head.split("\t"), r.split("\t"))) for r in rows]
+
+
+def test_family_mask_and_premise_live_in_the_signature():
+    """ageline reads them from here (signature cannot import ageline, which imports it)."""
+    from cenfuse import ageline
+    assert ageline.family_mask is S.family_mask and ageline.premise is S.premise
+
+
+def test_premise_needs_twice_the_minimum_sites_of_dated_copies(tmp_path, monkeypatch):
+    """premise's floor is 2 * TE_MIN_SITES dated copies on the other chromosomes (ageline's AGE_MIN = TE_MIN_SITES)."""
+    s = S.build(_moved(tmp_path), YCHROMS)
+    t = S.load_table(tmp_path / "g.gff3", YCHROMS)
+    assert S.premise(t, s, "c1") <= S.TE_AGE_ALPHA
+    monkeypatch.setattr(S, "TE_MIN_SITES", len(t.mid))          # more dated copies needed than the genome holds: untestable
+    assert np.isnan(S.premise(t, s, "c1"))
+
+
+def test_young_core_lies_at_the_young_cluster(tmp_path):
+    """The densest cluster of the youngest copies marks where the centromere is now (future.md #85); the core of all copies
+    stays at the old, denser cluster."""
+    s = S.build(_moved(tmp_path), YCHROMS)
+    assert set(s.cores) == set(YCHROMS)
+    for c, x in s.cores.items():
+        assert x["start"] <= OLD_AT <= x["end"]
+        y = x["young"]
+        assert y["start"] <= YOUNG_AT <= y["end"]
+        assert y["significant"] and y["usable"] and y["premise_p"] <= S.TE_AGE_ALPHA
+        assert y["cut"] == 0 and y["fold"] > S.TE_SPECIFIC_FOLD and len(y["mids"]) == y["n"] == 20
+
+
+def test_young_cut_includes_every_tied_copy(tmp_path):
+    """Over a tenth of the copies have age 0 (LTR_peel dates every identical-LTR copy 0): all of them are young, not a tenth."""
+    p = _moved(tmp_path, arm_zeros=15)
+    s = S.build(p, YCHROMS)
+    t = S.load_table(p, YCHROMS)
+    for c, x in s.cores.items():
+        y = x["young"]
+        zero = t.mid[(t.chrom == t.names.index(c)) & (t.age == 0)]
+        outside = int(((zero < y["start"]) | (zero >= y["end"])).sum())
+        assert y["k"] + outside == len(zero) == 35 and y["cut"] == 0
+
+
+def test_young_cut_pools_every_chromosome(tmp_path):
+    """The cut is genome-wide: a chromosome without a core (400 nested copies of 1 My, one insertion site) still dates the
+    signature's copies (family_mask: the seed's). Its copies bring age 0 under a tenth, so the cut rises to 1 My (it would stay
+    at 0 over the chromosomes with a core only); the young cores stand where they were."""
+    rows = open(_moved(tmp_path)).readlines()[1:] + [line("c6", 1_000_000 + i * 10, "CRM", "fam1", 1_000_000) for i in range(400)]
+    chroms = dict(YCHROMS, c6=YL)
+    s = S.build(write(tmp_path, rows), chroms)
+    assert "c6" not in s.cores and set(s.cores) == set(YCHROMS)
+    for x in s.cores.values():
+        y = x["young"]
+        assert y["cut"] == 1_000_000 and y["start"] <= YOUNG_AT <= y["end"] and y["n"] == 20
+
+
+def test_young_core_is_not_usable_when_young_copies_spread(tmp_path):
+    """Young copies spread along every chromosome, old ones clustered (as in the lineages whose copies gather near centromeres with
+    age, docs/design.md): the premise fails, and no young core may act."""
+    rng = np.random.default_rng(8)
+    rows = []
+    for c in YCHROMS:
+        rows += [line(c, OLD_AT - 200_000 + i * 10_000, "CRM", "fam1", 1_000_000 + i * 50_000) for i in range(40)]
+        rows += [line(c, int(x), "CRM", "fam1", 0) for x in rng.integers(0, YL - 6000, 20)]
+    s = S.build(write(tmp_path, rows), YCHROMS)
+    assert set(s.cores) == set(YCHROMS)
+    for x in s.cores.values():
+        assert "young" in x and not x["young"]["usable"] and not x["young"]["premise_p"] <= S.TE_AGE_ALPHA
+
+
+def test_no_young_core_without_ages(tmp_path):
+    """A GFF without K2P_T (not LTR_peel's ages): the signature as before, no young core, its columns '.'."""
+    s = S.build(genome(tmp_path, "CRM"), CHROMS)
+    assert s is not None and s.cores and all("young" not in x for x in s.cores.values())
+    S.write_table(s, tmp_path / "t.tsv")
+    for r in _table_rows(tmp_path / "t.tsv"):
+        assert [r[k] for k in ("young_start", "young_end", "young_elements", "young_p", "young_premise_p", "young_usable")] == ["."] * 6
+
+
+def test_no_young_core_with_too_few_young_copies(tmp_path):
+    """Two young copies make fewer than TE_MIN_SITES insertion sites: no young core on that chromosome."""
+    s = S.build(_moved(tmp_path, young={"c1": 2}), YCHROMS)
+    assert "young" not in s.cores["c1"]
+    assert all("young" in s.cores[c] for c in YCHROMS if c != "c1")
+
+
+def test_table_lists_the_young_core(tmp_path):
+    s = S.build(_moved(tmp_path), YCHROMS)
+    S.write_table(s, tmp_path / "t.tsv")
+    rows = _table_rows(tmp_path / "t.tsv")
+    assert len(rows) == len(YCHROMS)
+    for r in rows:
+        y = s.cores[r["chrom"]]["young"]
+        assert r["young_start"] == str(y["start"] + 1) and r["young_end"] == str(y["end"])
+        assert r["young_elements"] == str(y["k"]) and r["young_usable"] == "True"
+        assert float(r["young_p"]) == float(f"{y['p']:.3g}") and float(r["young_premise_p"]) == float(f"{y['premise_p']:.3g}")
+
+
+def _premise_reference(t, sig, chrom):
+    """premise one chromosome at a time, as 0.19.3 first wrote it (every significant core but chrom's gathered anew): the
+    reference for the one-pass premises."""
+    from scipy.stats import fisher_exact
+    names = {c: i for i, c in enumerate(t.names)}
+    keep = np.zeros(len(t.mid), dtype=bool)
+    inside = np.zeros(len(t.mid), dtype=bool)
+    for c, x in sig.cores.items():
+        if c == chrom or c not in names or not x.get("significant"):
+            continue
+        m = S.family_mask(t, sig, c)
+        keep |= m
+        inside |= m & (t.mid >= int(x["start"])) & (t.mid < int(x["end"]))
+    if keep.sum() < 2 * S.TE_MIN_SITES:
+        return float("nan")
+    age = t.age[keep]
+    med = np.median(age)
+    young, old, ins = age < med, age > med, inside[keep]
+    if not (young.any() and old.any()) or not (ins.any() and (~ins).any()):
+        return float("nan")
+    table = [[int((young & ins).sum()), int((young & ~ins).sum())], [int((old & ins).sum()), int((old & ~ins).sum())]]
+    return float(fisher_exact(table, alternative="greater")[1])
+
+
+def _same_p(a, b) -> bool:
+    return (np.isnan(a) and np.isnan(b)) or a == b
+
+
+def test_premise_in_one_pass_equals_the_per_chromosome_premise(tmp_path):
+    """young_cores tests the premise on every chromosome in one pass (premises: the copies gathered once over the significant
+    cores, each chromosome then dropping its own), where a pass per chromosome over every core took O(n^2) in sequences. On
+    twelve chromosomes whose core copies differ in age, with two families learned for some, a core that is not significant,
+    a chromosome without a core and a core on a sequence the table lacks, every chromosome's P is the per-chromosome
+    reference's, exactly; so is premise's (ageline) and each young core's premise_p."""
+    rng = np.random.default_rng(11)
+    chroms = {f"c{i}": YL for i in range(1, 13)}
+    rows = []
+    for i, c in enumerate(chroms, 1):
+        rows += [line(c, OLD_AT - 150_000 + j * 10_000, "CRM", "fam1" if j % 3 else "fam2", int(a))
+                 for j, a in enumerate(rng.integers(0, 300_000 * i, 30))]
+        rows += [line(c, int(s), "CRM", "fam1" if j % 2 else "fam2", int(a))
+                 for j, (s, a) in enumerate(zip(rng.integers(0, YL - 6000, 60), rng.integers(0, 6_000_000, 60)))]
+    path = write(tmp_path, rows)
+    t = S.load_table(path, chroms)
+    cores = {c: dict(start=OLD_AT - 200_000, end=OLD_AT + 200_000, significant=c != "c11",
+                     families=["fam1"] if i % 2 else ["fam1", "fam2"]) for i, c in enumerate(chroms, 1) if c != "c12"}
+    cores["zz"] = dict(start=0, end=1_000_000, significant=True, families=["fam1"])
+    sig = S.Signature(lineage="CRM", level="family", seed="fam1", specificity=10.0, seed_cores={}, cores=cores, candidates=[])
+    fast = S.premises(t, sig, list(chroms) + ["zz"])
+    assert set(fast) == set(chroms) | {"zz"}
+    for c, p in fast.items():
+        ref = _premise_reference(t, sig, c)
+        assert _same_p(p, ref) and _same_p(S.premise(t, sig, c), ref), c
+    assert len({p for p in fast.values() if np.isfinite(p)}) >= 6           # the chromosomes' P values differ
+    s = S.build(_moved(tmp_path), YCHROMS)
+    t = S.load_table(tmp_path / "g.gff3", YCHROMS)
+    assert all("young" in x for x in s.cores.values())
+    for c, x in s.cores.items():
+        assert _same_p(x["young"]["premise_p"], _premise_reference(t, s, c)), c

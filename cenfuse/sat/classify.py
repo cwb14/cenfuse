@@ -520,13 +520,14 @@ def assign_roles(fams: pd.DataFrame, p, borrowed: bool = False) -> pd.DataFrame:
     return fams
 
 
-def te_rejected(fams: pd.DataFrame, mains: dict, cores, fam_info=None) -> dict:
+def te_rejected(fams: pd.DataFrame, mains: dict, cores, fam_info=None, confirm=None) -> dict:
     """Centromeric family kinds (sequence-related families: subfamilies, CentBr1/2, CentO 155/165) whose main clusters
     disagree with the retrotransposon core on the majority of the chromosomes they define, for EVERY concentrated
     clade (cores: one {chrom: core} per candidate clade, or a single dict). A chromosome agrees if any member of the
     kind agrees there; judged per kind, so a subfamily on a few chromosomes is not rejected alone; judged against
-    every clade, because which concentrated clade is centromeric is not known. Returns {family: (disagreeing,
-    tested)} (counts for the most supportive clade) for every member of each rejected kind."""
+    every clade, because which concentrated clade is centromeric is not known. confirm: a test of the kind's set of
+    families that must also hold for it to be rejected, or None. Returns {family: (disagreeing, tested)} (counts for
+    the most supportive clade) for every member of each rejected kind."""
     cands = [cores] if isinstance(cores, dict) else list(cores)
     cen = [r for r in fams[fams.cls == "centromeric"].itertuples(index=False)]
     kinds = []                                           # connected components of `same_sequence`
@@ -546,21 +547,41 @@ def te_rejected(fams: pd.DataFrame, mains: dict, cores, fam_info=None) -> dict:
                         votes[c] = votes.get(c, False) or agrees(m.start, m.end, core)
             if votes:
                 tallies.append((sum(not v for v in votes.values()), len(votes)))
-        if tallies and all(bad * 2 > n for bad, n in tallies):
+        if tallies and all(bad * 2 > n for bad, n in tallies) and (confirm is None or confirm({r.family for r in k})):
             best = min(tallies, key=lambda t: t[0] / t[1])
             out.update({r.family: best for r in k})
     return out
 
 
+def te_rejections(fams: pd.DataFrame, mains: dict, chroms: dict, p, fam_info, cores, arrays=None):
+    """te_rejected against the strong >= 10-fold cores (rejecting_cores), and against strong cores of any fold for a kind
+    whose own clusters also fail the one-per-chromosome test (karyotype.satellite_test): below 10-fold the core alone
+    is too weak to reject, so the satellite's own test must agree. Maize NAM CML69, B97, Oh43: CRM cores of 8-25 Mb at
+    2-3.5-fold rejected nothing, so the knob repeat (its 10 largest clusters on 6-7 chromosomes) was chosen on every
+    chromosome, tens of Mb from the cores, and CentC on none. Returns ({family: (disagreeing, tested)}, {families
+    rejected only below 10-fold})."""
+    rej = te_rejected(fams, mains, [rejecting_cores(cores)], fam_info)
+    if arrays is None:
+        return rej, set()
+    from .karyotype import satellite_test                 # karyotype imports this module
+
+    def fails(kind):
+        return satellite_test(arrays, kind, chroms, p)["status"] == "fail"
+    low = {f: v for f, v in te_rejected(fams, mains, [rejecting_cores(cores, 0.0)], fam_info, fails).items()
+           if f not in rej}
+    return {**rej, **low}, set(low)
+
+
 def choose_with_te(fams: pd.DataFrame, mains: dict, chroms: dict, p, fam_info, te, arrays=None):
-    """choose_centromeric, then drop families away from the retrotransposon centromere and choose again, until no
-    centromeric family disagrees: a family that was outcompeted by a rejected one (e.g. the CentT550-like satellite
-    beside interstitial blocks in Aegilops) gets its chance. te: (clade, {chrom: significant core}, decisive) or
-    None; only decisive evidence (CRM, te.marker) rejects. Returns (fams, per_chrom, {rejected family: (disagreeing, tested)})."""
+    """choose_centromeric, then drop families away from the retrotransposon centromere (te_rejections) and choose again,
+    until no centromeric family disagrees: a family that was outcompeted by a rejected one (e.g. the CentT550-like
+    satellite beside interstitial blocks in Aegilops; CentC beside the maize knob repeat) gets its chance. te: (clade,
+    {chrom: significant core}, decisive) or None; only decisive evidence (CRM, te.marker) rejects. Returns (fams,
+    per_chrom, {rejected family: (disagreeing, tested)})."""
     rejected = {}
     while True:
         out, per_chrom = choose_centromeric(fams, mains, chroms, p, fam_info, arrays)
-        rej = te_rejected(out, mains, [rejecting_cores(te[1])], fam_info) if te and te[2] else {}
+        rej, low = te_rejections(out, mains, chroms, p, fam_info, te[1], arrays) if te and te[2] else ({}, set())
         if not rej:
             return out, per_chrom, rejected
         rejected.update(rej)
@@ -568,6 +589,7 @@ def choose_with_te(fams: pd.DataFrame, mains: dict, chroms: dict, p, fam_info, t
         for i, r in fams.iterrows():
             if r.family in rej:
                 k, n = rej[r.family]
-                fams.loc[i, ["eligible", "reason", "te_rejected"]] = [
-                    False, f"main clusters away from the {te[0]} retrotransposon centromere on {k}/{n} chromosomes",
-                    True]
+                why = f"main clusters away from the {te[0]} retrotransposon centromere on {k}/{n} chromosomes"
+                if r.family in low:
+                    why += " (cores under 10-fold; its clusters fail the one-per-chromosome test)"
+                fams.loc[i, ["eligible", "reason", "te_rejected"]] = [False, why, True]

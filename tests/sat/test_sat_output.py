@@ -125,3 +125,34 @@ def test_summary_reports_the_overruled_array(tmp_path):
     write_genome(d, names, tmp_path, Params())                              # regions made before the columns existed
     s = pd.read_csv(tmp_path / "Sp_A_centromere_summary.tsv", sep="\t", dtype=str).set_index("chrom")
     assert s.loc["Sp_A01", over].tolist() == [".", ".", "."] and s.loc["Sp_A01", "cen_start"] == "5001"
+
+
+def test_summary_carries_the_young_core_as_the_core(tmp_path):
+    """The young core of a region row (0-based half-open, as te_core_start/te_core_end) is in the summary beside the core,
+    1-based like it, and reads back (seqcalls) with the same conversion as te_core_start -> te_start; the young counts and
+    te_young_call are passed on as the core's counts are. A regions table from an earlier version (no such columns) reads
+    as absent."""
+    from cenfuse.seqcalls import read_calls
+    d = _data(tmp_path)
+    names = {"fam001": "Sp_sat01_150", "fam002": "Sp_sat02_100"}
+    young = ["te_young_start", "te_young_end", "te_young_elements", "te_young_call_elements", "te_young_call"]
+    kept = dict(d["regions"]["Sp_A01"])
+    d["regions"]["Sp_A01"] = dict(kept, te_clade="CRM", te_core_start=4000, te_core_end=9000, te_core_elements=30,
+                                  te_call_elements=12, te_young_start=5000, te_young_end=7500, te_young_elements=8,
+                                  te_young_call_elements=0, te_young_call="core")
+    write_genome(d, names, tmp_path, Params())
+    path = tmp_path / "Sp_A_centromere_summary.tsv"
+    s = pd.read_csv(path, sep="\t", dtype=str).set_index("chrom")
+    cols = list(s.columns)
+    assert cols[cols.index("te_core_start"):][:9] == ["te_core_start", "te_core_end", "te_core_elements",
+                                                      "te_call_elements"] + young
+    assert s.loc["Sp_A01", young].tolist() == ["5001", "7500", "8", "0", "core"]
+    assert s.loc["Sp_A02", young].tolist() == [".", ".", ".", ".", "."]                    # no call
+    c = read_calls(path, d["genome"].chroms).set_index("chrom").loc["Sp_A01"]
+    assert (c.te_start, c.te_end) == (4000, 9000)                                          # the core's conversion
+    assert (c.te_young_start, c.te_young_end, c.te_young_elements, c.te_young_call_elements, c.te_young_call) == \
+        (5000, 7500, 8, 0, "core")
+    d["regions"]["Sp_A01"] = {k: v for k, v in kept.items() if k not in young}
+    write_genome(d, names, tmp_path, Params())                              # regions made before the columns existed
+    s = pd.read_csv(path, sep="\t", dtype=str).set_index("chrom")
+    assert s.loc["Sp_A01", young].tolist() == [".", ".", ".", ".", "."] and s.loc["Sp_A01", "cen_start"] == "5001"
