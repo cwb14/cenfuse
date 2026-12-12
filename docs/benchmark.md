@@ -22,9 +22,11 @@ telomeres and rDNA, and T2T mammal runtimes.
 - **Each genome with each input set it has:** the FASTA alone, gene annotation, an LTR annotation (`tes/`), Hi-C,
   methylation, and randomized Hi-C as a control. The runs reuse each genome's stored satellite search and compute
   everything after it (fresh runs of two genomes from the FASTA give the same tables).
-- **Development data.** No genome is held out: the rules were made with these results in view ([how the benchmark was
+- **Development data.** No benchmark genome is held out: the rules were made with these results in view ([how the benchmark was
   run](#how-the-benchmark-was-run)). The genomes added in 0.17 were scored only after 0.16.1's rules were fixed:
-  0.16.1's results on them show how cenfuse does on a genome it was not developed on.
+  0.16.1's results on them show how cenfuse does on a genome it was not developed on. Three VGP genomes (the Malayan
+  tapir, *Xenopus tropicalis* and the Japanese quail) are held out and were scored once with 0.19.3 ([held-out
+  genomes](#held-out-genomes)).
 - Every scored chromosome of these runs (call, confidence, rule, outcome, truth):
   [benchmark/results.tsv](../benchmark/results.tsv). Scorer, truth manifest and table scripts:
   [benchmark/](../benchmark/README.md). Every genome's overview: [gallery](gallery.md). How each rule works:
@@ -1076,6 +1078,53 @@ ONT methylation of five other *P. annua* plants. No ChIP, so no truth.
 - **Methylation:** the five plants are recognized as other plants, and the five known missing segments are found (the
   two Pa2A losses in 3 pieces each). On 300 pure-noise genomes the between-plant test gives 5.0% of null tests at P <
   0.05 and no `shifted` verdict.
+
+## Held-out genomes
+
+Three genomes from the VGP run of 0.19.3 have a centromere mapped on the same assembly and are held out. Each truth was
+fixed before cenfuse ran on the genome, each genome was scored once with the frozen scorer (rule `overlap`), and none is
+used to develop cenfuse. What they suggest is recorded as ideas to test on the development genomes ([future.md
+#87](future.md#87-the-malayan-tapir-a-held-out-mammal),
+[#88](future.md#88-xenopus-tropicalis-and-the-japanese-quail-two-more-held-out-genomes)). Inputs are those of the VGP
+batch: an LTR annotation (`tes/`, LTR_peel), Hi-C of the assembled individual, and HiFi 5mC only where reads sit on the
+assembly.
+
+| genome | inputs | truth | chromosomes | right (`high`, `medium`, `low`) | confidently wrong | wrong `low` | no call | chance |
+|---|---|---|---|---|---|---|---|---|
+| Malayan tapir, GCA_031878705.1 | `tes/`, Hi-C, CpG | the paper's CENP-A ChIP centromeres (Biundo et al. 2026) | 25 | 21 (13, 5, 3) | 0 | 2 | 2 | 1.0 |
+| *Xenopus tropicalis* v10, GCA_000004195.4 | `tes/`, Hi-C | the paper's arrays of the 205-bp centromeric repeat (Bredeson et al. 2024) | 10 | 0 | 8 | 2 | 0 | 1.9 |
+| Japanese quail, GCA_061083535.1 | `tes/`, Hi-C | the dominant CENP-A CUT&Tag peak (PRJNA1414791, one replicate) | 33 | 22 (0, 0, 22) | 0 | 11 | 0 | 4.4 |
+
+Over the three, `high` was right 13 of 13 times, `medium` 5 of 13 and `low` 25 of 40. The 8 wrong `medium` calls are all
+*X. tropicalis*. The development genomes give 99%, 95% and 86% ([how far to trust each confidence
+level](#how-far-to-trust-each-confidence-level)), so `medium` held on the tapir and failed on the frog.
+
+- ***X. tropicalis*, the centromeric repeat found but not chosen.** Every call is 13-31 Mb wide and reaches to within 3
+  Mb of a chromosome end, while the centromeres lie 17-89 Mb in. cenfuse did find the 205-bp repeat (sat25_206, 761 kb,
+  98.5% of it inside the 10 published arrays, one array per chromosome). But clusters are ranked by satellite bp, and
+  each chromosome carries 1.3-2.4 Mb of a 113-bp satellite spread over its distal end (sat01_113, 18.8 Mb in 25,644
+  arrays). That family became the centromeric one, and the 205-bp family was never a chromosome's main cluster. Hi-C
+  anchored on the 113-bp family then peaked at a chromosome end too, at the call's own end on 7 chromosomes and at the
+  other end on Chr5, where it moved the call, and so made 8 calls `medium`. The lines that do not depend on the family
+  choice pointed to the truth. The LTR core (a chromovirus clade) overlapped the true array on 6 chromosomes and lay
+  0.18 Mb from it on a seventh (no core on 3), and the prior-free Hi-C peak lay a median 2.4 Mb away. In
+  `line_tests.tsv` the alignment line agrees beyond chance with prior-free Hi-C (7 of 10 chromosomes), the LTR line (5
+  of 7) and the repeat line (6 of 10), and the LTR line with prior-free Hi-C (4 of 7). None of them agrees with the
+  satellite line, which agrees only with the Hi-C anchored on its own family (7 of 10).
+- **Japanese quail, right on 22 of 33 from satellites alone** (P 4e-15). Hi-C failed its gate on 37 of 40 chromosomes,
+  so every call is `low` (`no_dominant_satellite`) and none is confidently wrong. Six misses (chr3, 5, 7, 8, 9, 10) lie
+  0.13-0.96 Mb from the CUT&Tag peak. On these chromosomes CENP-A sits 0.5-2.2 Mb from an end, on arrays of a 1,015-bp
+  satellite (84-86 kb of each truth span). cenfuse set that family aside as `subtelomeric` (`subtel_frac` 0.73) and
+  called a neighboring 286-bp array. The run had no gene models, so the subtelomere was the terminal 5% of each
+  chromosome (5.2 Mb on chr3), which holds these centromeres. The other five misses (chr15, 21, 36, W and Z) are 4.7-19
+  Mb away, on clusters of other families. The truth's resolution is 100 kb, and the frozen 4-fold ChIP rule, which gives
+  truth on only 5 chromosomes, scores 3 of 5.
+
+Per chromosome, each held-out score is in the VGP run folders (`heldout_score.chrom.tsv`, `heldout_score.runs.tsv`), not
+in this repository. The truth files sit outside it too, in methbench (`truth/published/mTapInd1.paper.bed`,
+`truth/published/GCA_000004195.4.paper.bed` and `truth/chip/GCA_061083535.1.dominant.bed`, made by
+`scripts/truth_dominant.py`). How the quail truth was made, and why, is in [future.md
+#88](future.md#88-xenopus-tropicalis-and-the-japanese-quail-two-more-held-out-genomes).
 
 ## Controls
 

@@ -30,8 +30,9 @@ An entry is done only when these hold (design.md, Principles).
    benchmark.md's table of rules changed after a result was seen. A rule built on one genome waits for a second, or stays a named
    heuristic that makes no confident call (#70, #72).
 4. **No data are held out** (user's decision, 2026-11-08): every benchmark genome, the 13 tomatoes, *S. verrucosum*, *Ae.
-   geniculata* and the panel are development data. Rule 3 does the work that holding data back did. The one exception is
-   the Malayan tapir, held out since 2026-12-09 (#87).
+   geniculata* and the panel are development data. Rule 3 does the work that holding data back did. The exceptions are
+   the Malayan tapir, held out since 2026-12-09 (#87), and *Xenopus tropicalis* and the Japanese quail, held out since
+   2026-12-11 (#88).
 5. **Replay on the panel too** (#68). It has no truth, but it caught a bad 0.15 rule and three 0.16 candidates the benchmark favored.
 6. **Keep the controls silent** (`cenfuse control`; the methylation one has no generator, #34): randomized Hi-C (57 runs) passes no
    test and changes no call; shuffled LTR positions (270 shuffles of 54 genomes) give no signature; holocentric genomes (196
@@ -290,6 +291,76 @@ is rescored only to report a release.
 - **Settle:** each idea passes on the development genomes under rules 1-9. The tapir is then rescored to report, and its 21 right
   calls stay right. **Code:** `sat/centromere.py` (`satellite_call`, `finalize`), `sat/classify.py` (`make_clusters`),
   `sat/annotate.py`, `cdr.py` (`assess`, `elsewhere`, `MIN_BINS`), `fuse.py` (`decide`), `interpret.py`.
+
+### 88. *Xenopus tropicalis* and the Japanese quail, two more held-out genomes
+
+Open. Held out (user's decision, 2026-12-11), like the tapir (#87). Each was scored once and is never tuned against. Each idea
+below comes from one genome, so it is built and tested on the development genomes (rules 1-3), and these two are rescored only
+to report a release. Scores and the per-chromosome story: [benchmark.md](benchmark.md#held-out-genomes).
+- **Runs.** cenfuse 0.19.3 with the VGP batch's scripts and frozen code, LTR_peel `tes/` and Hi-C of the assembled individual.
+  No gene models, and no 5mC (the frog's long reads are RS II CLR, the quail's HiFi was deposited as consensus FASTA and its
+  Nanopore reads as plain FASTQ). *X. tropicalis* v10 (GCA_000004195.4, 10 chromosomes; 60 M Hi-C pairs, SRR10427762,
+  SRR10427763, SRR10427784). Japanese quail (GCA_061083535.1, 40 chromosomes with W and Z; 300 M pairs, SRR37367063).
+- **Truth, frog.** Bredeson et al. 2024 (Nat Commun, 10.1038/s41467-023-43012-9), Supplementary Table 12: one array of the
+  205-bp centromeric repeat per chromosome, 41-259 kb, 17-27-fold enriched in CENP-A ChIP (Table 13). Each span is a 205/206-bp
+  tandem array on this FASTA. Rule `overlap`, fixed before cenfuse ran (methbench `truth/published/GCA_000004195.4.paper.bed`).
+- **Truth, quail.** CENP-A CUT&Tag with an IgG control (PRJNA1414791, SRR38241779 and SRR38241778, about 16 M and 33 M read
+  pairs; one replicate, antibody not stated), mapped to this assembly with methbench's `index.sh` and `chip.sh`. The frozen ChIP
+  rule (`truth_chip.py`, top 100-kb bin at least 4-fold) gave truth on 5 of 40 chromosomes. Before any cenfuse output existed, a
+  second rule replaced it (`scripts/truth_dominant.py`, with tests). The top 100-kb CENP-A/IgG bin (input-normalized, low-input
+  bins masked) counts when it is at least 2-fold and at least 1.5 times the best bin more than 1 Mb away, and the span is the
+  run of 100-kb bins around it at half the top or more. On the tapir's ChIP against the tapir's paper truth, a dominance of 1.5
+  kept 15 chromosomes, all right (1.0 kept 25, 22 right; 2.0 kept 9, all right). On the quail it gives 33 of 40 (none on chr1,
+  2, 4, 29 and the dot chromosomes 16, 32 and 37), spans of about 0.1 Mb, each on a tandem-repeat-rich span. The 4-fold rule's 5
+  chromosomes are scored as a second check (3 of 5). The quail paper (Liu et al. 2026, Cell Reports,
+  10.1016/j.celrep.2026.118099) was not open, so its own calls were not used.
+- **Frog: the centromeric family loses on bp.** The 205-bp family (sat25_206) has prevalence 1.000, concentration 1.000 and a
+  locus fold of 1,822, one compact cluster per chromosome and 98.5% of its 761 kb inside the truth. The 113-bp family it lost to
+  (sat01_113, 18.8 Mb in 25,644 arrays) has concentration 0.517, just over the 0.5 cut, and a locus fold of 2.9. Its main
+  clusters, 13-31 Mb wide near one end of each chromosome, became the calls. Clusters are ranked by satellite bp, so the 205-bp
+  family is "never the main or co-located cluster on a chromosome" (`sat/classify.py`). The same ranking cost the tapir's TIN21
+  (#87), and it is the question of the 40 competing-cluster chromosome-runs where the second array is right (#38). **Idea.**
+  Weigh a candidate family's compactness (concentration, locus fold) beside its bp, when choosing the genome's centromeric
+  family and a chromosome's main cluster. Check first that no right call is lost where the bp-dominant family is right and
+  diffuse.
+- **Frog: Hi-C anchored on the chosen family is not independent of it.** The 8 wrong `medium` calls rest on the satellite line
+  and the Hi-C anchored on that line's family, the one pair of lines that agree only with each other (7 of 10). The anchored
+  peaks lie a median 96 Mb from the truth. The lines that do not use the family agree with one another beyond chance (alignment
+  with prior-free Hi-C 7 of 10, with the LTR line 5 of 7, with the repeat line 6 of 10) and lie near the truth (LTR core on 6 of
+  7 chromosomes with a core, prior-free Hi-C peak a median 2.4 Mb away). The gates saw nothing wrong (Hi-C gate passed on all
+  10, alignment gate passed, Rabl axis detected). **Idea.** Treat the split in `line_tests.tsv`, where two groups of lines each
+  agree beyond chance within the group and never across, as evidence against a confident call, or count anchored Hi-C as support
+  only where the prior-free peak and the alignment line do not place the centromere elsewhere beyond their resolution. Measure
+  on the development genomes with Hi-C how often such a split sits under a right `medium` or `high` call.
+- **Frog: the LTR core was right and only flagged.** A chromovirus core (`chromo-outgroup`) overlapped the true array on Chr1,
+  2, 4, 5, 6 and 7 and lay 0.18 Mb from it on Chr9, and 3.5% of the 205-bp family lies inside elements of that clade. The
+  satellite calls carry `te_discordant` and kept `medium`. A discordant core that the family-free Hi-C and alignment lines also
+  support is the case for lowering the satellite call. #46, #79.
+- **Quail: telocentric centromeres in the end zone.** On chr3, 5, 7, 8, 9 and 10, CENP-A sits 0.5-2.2 Mb from an end on a
+  1,015-bp family (sat02_1015, 22.6 Mb, concentration 0.999), which `sat/classify.py` set aside as `subtelomeric` (`subtel_frac`
+  0.73). With no gene models, `terminal_bp` takes the terminal 5% of each chromosome (`subtel_frac_len`, 5.2 Mb on chr3) as
+  subtelomere, and every one of these centromeres falls in it. The calls went to neighboring 286-bp arrays 0.13-0.96 Mb away.
+  The code already rejects one-end against both-ends as a test (rice TrsC sits at one end), and with gene models the subtelomere
+  ends at the outermost gene, which a gene-bearing telocentric arm would move past the centromere. **Idea.** Give the VGP runs
+  gene models (miniprot from a related proteome, as LTR_peel already runs), and check how the FASTA-only runs of the mouse and
+  chicken, whose telocentric chromosomes pose the same case, classify their centromeric families.
+- **Quail: the other misses.** On chr15, 21 and 36 the call took a 33-bp cluster (sat06_33) 4.7-7.3 Mb from CENP-A, which sits
+  on 41-bp (sat03_41) or 31-bp (sat07_31) arrays, the families cenfuse did call centromeric (on 17 and 4 chromosomes). On W the
+  call took a 291-bp cluster 6.4 Mb away. Z's CENP-A sits on a 1,907-bp family set aside as `dispersed` (concentration 0.38),
+  and the call is 19 Mb away.
+- **Quail: Hi-C failed.** The gate failed on 37 of 40 chromosomes and no architecture was found, with 300 M pairs from the
+  assembled bird. The 41- and 31-bp families total about 19 and 17 Mb, in arrays up to 0.3 and 1.2 Mb, so contacts in them may
+  map at MAPQ 0, as in the tapir (#49). Not checked.
+- **Quail: annotate memory grows with threads.** The satellite annotate stage ran out of memory at 20 threads (38 GB) and 36
+  threads (70 GB), and finished at 12 threads (41 GB peak, 46 min, all stages). `search_genome` submits every (chunk x model)
+  job at once in chunk order, so the ~35 models search the same 2-Mb chunk together, and on chunks full of 41- and 31-bp arrays
+  each search probably holds many hits. Across 428 finished VGP runs, peak memory tracked genome size, not thread count.
+  **Idea.** Bound the searches in flight on one chunk, or size threads from free memory, so that `-t` cannot exceed a node's
+  memory. The VGP batch now caps threads with a per-genome file.
+- **Settle:** each idea passes on the development genomes under rules 1-9. Then the frog and the quail are rescored to report,
+  and the quail's 22 right calls stay right. **Code:** `sat/classify.py` (family roles, `terminal_bp`, `end_zone`),
+  `sat/centromere.py` (`satellite_call`), `fuse.py` (`decide`, `_confidence`), `sat/annotate.py` (`search_genome`),
+  `interpret.py`.
 
 ## Satellites
 
