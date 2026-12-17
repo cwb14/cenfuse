@@ -119,7 +119,7 @@ from . import atline
 from .famline import MIN_COPIES as FAM_MIN_VOTES
 from .hicfuse import END_ZONE, SUPPORT_LEVELS, clean_peak, visible_gap
 from .ageline import AGE_ALPHA
-from .params import AXIS_LEAN_P, GATE_MIN_REF, HIC_FAR_BINS, HIC_TOL_BINS, MAX_RAISE, SAT_SUPPORT_BP
+from .params import AXIS_LEAN_P, GATE_MIN_REF, GATE_P, HIC_FAR_BINS, HIC_TOL_BINS, MAX_RAISE, SAT_SUPPORT_BP
 from .sat.te import agrees, te_place
 from .util import gap, level_shift
 
@@ -165,6 +165,8 @@ class Evidence:
                               # sequence call (n_peak, n_call, med_peak, med_call, p one-sided: younger at the peak), or None
     cpg: Callable | None = None   # (start, end) -> (start, end) of the CDR-like dip on another array when the CpG line
                               # contests a call there (cdr.Chrom.elsewhere where the CpG gate passes), else None
+    cpg_dip: Callable | None = None   # (start, end) -> whether the chromosome's CpG dip lies in a call there and on no
+                              # other array (cdr.Chrom.supports where the CpG gate passes), else None
     rep: dict | None = None   # the repeat-density line on this chromosome (repline.on_chromosome): start, end, density,
                               # status (the genome's test), window; or None
     fam: dict | None = None   # the repeat-family line on this chromosome (famline.on_chromosome: density holds the
@@ -859,10 +861,26 @@ def _against(c: _Ctx, s: _Call) -> list:
     return against
 
 
+def _tested_alone(c: _Ctx, s: _Call) -> bool:
+    """Whether a composition call is the peak of a line that falls one per chromosome at GATE_P, the level at which a
+    genome test may act (0.20, the user's decision on future.md #80): a repeat-density peak (its test runs at that level),
+    or the chromosome's deepest trough where the troughs' test reaches it. Not a trough that stands in for a deepest one at
+    an end (at_interior): the test is of the deepest troughs."""
+    flags = set(s.flags)
+    return "rep_only" in flags or ("at_only" in flags and "at_interior" not in flags and c.ev.at.get("p", 1.0) <= GATE_P)
+
+
+def _cpg_supports(c: _Ctx, s: _Call) -> bool:
+    """A low sequence call that no line points away from and that alone holds its chromosome's CpG dip, where the genome's calls
+    carry such dips (cdr.Chrom.supports, the CpG gate; 0.20)."""
+    return bool(s.source == "sequence" and c.ev.cpg_dip is not None and not _against(c, s) and c.ev.cpg_dip(*s.call))
+
+
 def _confidence(c: _Ctx, s: _Call, support: list) -> str:
     """One level up per agreeing tested line (at most MAX_RAISE), down for a contest (and one more when the CpG line
-    contests it too); a moved or functional-only call is medium, high with a second line; a trough alone low, medium
-    where Hi-C validated the troughs."""
+    contests it too); a call still low is medium where its arrays alone hold the chromosome's CpG dip (_cpg_supports); a
+    moved or functional-only call is medium, high with a second line; a trough or a repeat-density peak alone is medium
+    where its genome test passed at GATE_P (_tested_alone) or Hi-C validated the troughs, else low."""
     if s.source == "sequence":
         if s.relation == "contested":
             if s.c_only:                     # CpG alone against it: one level below what the agreeing lines give
@@ -871,11 +889,21 @@ def _confidence(c: _Ctx, s: _Call, support: list) -> str:
                 conf = level_shift(c.sconf, -max(1, int(s.f_opp) + int(s.d_opp)) - int(s.c_opp) + int("meth" in support))
         else:
             conf = level_shift(c.sconf, min(MAX_RAISE, int("hic" in support) + int("meth" in support)))
+        if conf == "low" and _cpg_supports(c, s):
+            conf = "medium"
+            s.flags.append("cpg_dip")
+            support.append("cpg")
+            if s.relation == "sequence_only":
+                s.relation = "concordant"
+            if s.rule == "sequence":
+                s.rule = "cpg_dip"
         if s.relation == "sequence_only" and "meth" in support:
             s.relation = "concordant"
         return conf
     if s.source == "composition":
-        return "medium" if not {"rep_only", "fam_only", "fam_over_low"} & set(s.flags) and c.ev.at.get("validated") else "low"
+        if _tested_alone(c, s):
+            return "medium"
+        return "medium" if not {"fam_only", "fam_over_low"} & set(s.flags) and c.ev.at.get("validated") else "low"
     if {"cis_trans_pair", "cis_end_pair"} & set(s.flags):
         return "low"                                 # 0.16: rules shaped on one genome make no confident call (future.md, rule 3)
     if "cis_only" in s.flags or "hic_medium_peak" in s.flags or "hic_denovo_only" in s.flags:

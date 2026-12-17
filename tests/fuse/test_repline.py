@@ -186,7 +186,7 @@ REP = dict(start=400_000, end=450_000, density=6.5, status="pass", window=20_000
 
 def test_a_passing_repeat_line_places_only_what_nothing_else_places():
     d = _ev(rep=REP)
-    assert d["call"] == (400_000, 450_000) and d["confidence"] == "low" and d["rule"] == "rep_only"
+    assert d["call"] == (400_000, 450_000) and d["confidence"] == "medium" and d["rule"] == "rep_only"
     assert "repeats" in d["support"] and d["source"] == "composition"
     assert _ev(rep=dict(REP, status="fail"))["call"] is None
     d = _ev(seq=(100_000, 200_000), rep=REP)                               # a sequence call stands

@@ -40,11 +40,16 @@ array (0.8-5.6 Mb in T2T mammals); the dip locates the kinetochore inside it (te
   (a CDR falls to 10-35% of its array: survey of the CENP-A truth genomes, docs/benchmark.md). A call spanning much of
   its chromosome cannot reach a small P: its test is weak, never anti-conservative.
 - **Gate** (per chromosome, leave-one-chromosome-out as the Hi-C gate): references are the other chromosomes' high
-  calls (high + medium when fewer than GATE_MIN_REF + 1 are high) that can be tested; their positional P values,
+  calls (high + medium when fewer than GATE_MIN_REF + 1 are high; since 0.20 every call when those are still too few:
+  wrong calls carry no more positional dips than chance, so they weaken the test and cannot pass it) that can be tested;
+  their positional P values,
   combined by Fisher's method (independent chromosomes, valid P values), must give P <= GATE_P. Every reference counts
   by its P, so many calls with moderate dips (wide ape calls: few can reach P <= 0.05 on their own) pass as well as a
   few with strong ones; gate_k counts the references with P <= DIP_P.
 - **Kinetochore**: where the gate passes, the kinetochore candidate of every call with one.
+- **Support** (0.20): where the gate passes, a low sequence call that nothing contests, whose own arrays pass the
+  positional test while no other array of the chromosome holds a CDR-like dip, becomes medium (fuse._confidence, flag
+  cpg_dip). Never high, and never a choice between arrays.
 - **Contest**: where the gate passes, a call whose centromeric arrays have data (MIN_BINS), no dip by either depth
   and no positional P (a positional valley is CDR evidence in the call), while the deepest dip on the chromosome's
   other satellite arrays passes the positional test of its two depths on its array (the dip's own measures; width
@@ -459,22 +464,34 @@ class Chrom:
         key = ("elsewhere", s, e)
         if key in self._memo:
             return self._memo[key]
-        out = None
         r = self.assess(s, e)
-        if r["tested_bins"] >= MIN_BINS and r["kt_start"] < 0 and r["pos_p"] > DIP_P:
-            i, j = self.window(s, e)
-            other = self.sat.copy()
-            other[i:j] = False
-            for d in (dips(self.y, self.bg, other), spread_dips(self.z, self.y, self.bg, other)):
-                if not d:                                # the deepest level dip, then the deepest spread dip
-                    continue
-                _, a, b = d[0]
-                lo, hi = _run(other, a, b)               # the named dip's own measures: its two depths
-                if self.positional_p(lo, hi, other[lo:hi], self.measures(lo, hi, other[lo:hi], width=False)) <= DIP_P:
-                    out = (a * BIN, min(b * BIN, self.length))
-                    break
-        self._memo[key] = out
+        contest = r["tested_bins"] >= MIN_BINS and r["kt_start"] < 0 and r["pos_p"] > DIP_P
+        self._memo[key] = out = self._other_dip(s, e) if contest else None
         return out
+
+    def _other_dip(self, s: int, e: int):
+        """(start, end) of the deepest dip on the chromosome's satellite arrays outside [s, e) that passes its positional
+        test (a CDR-like dip), or None."""
+        i, j = self.window(s, e)
+        other = self.sat.copy()
+        other[i:j] = False
+        for d in (dips(self.y, self.bg, other), spread_dips(self.z, self.y, self.bg, other)):
+            if not d:                                # the deepest level dip, then the deepest spread dip
+                continue
+            _, a, b = d[0]
+            lo, hi = _run(other, a, b)               # the named dip's own measures: its two depths
+            if self.positional_p(lo, hi, other[lo:hi], self.measures(lo, hi, other[lo:hi], width=False)) <= DIP_P:
+                return a * BIN, min(b * BIN, self.length)
+        return None
+
+    def supports(self, s: int, e: int) -> bool:
+        """Whether the CDR evidence of the chromosome lies in the call [s, e) alone (0.20): its arrays can be tested and pass
+        the positional test, and no other array holds a CDR-like dip. The caller checks the gate."""
+        key = ("supports", s, e)
+        if key not in self._memo:
+            r = self.assess(s, e)
+            self._memo[key] = bool(r["tested_bins"] >= MIN_BINS and r["pos_p"] <= DIP_P and self._other_dip(s, e) is None)
+        return self._memo[key]
 
 
 def prepare(files: list, arrays: pd.DataFrame, lengths: dict | None = None, chroms=None) -> dict:
@@ -518,6 +535,8 @@ def gate(t: pd.DataFrame) -> pd.DataFrame:
     ref = t[tested & t.confidence.eq("high")]
     if len(ref) < GATE_MIN_REF + 1:
         ref = t[tested & t.confidence.isin(["high", "medium"])]
+    if len(ref) < GATE_MIN_REF + 1:                      # 0.20: too few confident calls, so every tested call, as the Hi-C gate
+        ref = t[tested]
     ks, ns, ps, ok = [], [], [], []
     for c in t.chrom:
         r = ref.pos_p[ref.chrom != c]

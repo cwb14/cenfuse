@@ -230,6 +230,16 @@ def test_a_passing_trough_places_a_low_call():
     assert "at_only" in d["flags"] and d["support"] == ["at"]
 
 
+def test_a_trough_is_medium_only_where_its_genome_test_reaches_the_gate_level():
+    """0.20 (future.md #80): P <= 0.01, the level at which genome tests act; a passing P above it stays low."""
+    assert fuse.decide(ev(at=dict(TROUGH, p=0.01)))["confidence"] == "medium"
+    assert fuse.decide(ev(at=dict(TROUGH, p=0.0104)))["confidence"] == "low"
+    end = dict(TROUGH, p=0.001, start=5_000, end=40_000, trough_start=10_000, trough_end=11_000, inner_start=300_000,
+               inner_end=303_000, inner_gc=0.1)
+    d = fuse.decide(ev(at=end))                              # stands in for a deepest trough at an end: not what was tested
+    assert "at_interior" in d["flags"] and d["confidence"] == "low"
+
+
 def test_a_trough_at_an_end_places_no_call_alone_the_deepest_interior_one_does():
     """0.17 (at_interior): subtelomeres are AT-rich, so a trough centred in a terminal 5% places no call alone; the chromosome's
     deepest interior trough does (and is the AT place written out), and without one nothing is placed. P. carinii: 5 such

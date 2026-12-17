@@ -1010,6 +1010,7 @@ class Run:
                     for e in evs:
                         ch = prep["chroms"].get(e.chrom)
                         e.cpg = ch.elsewhere if ch is not None and e.chrom in passing else None
+                        e.cpg_dip = ch.supports if ch is not None and e.chrom in passing else None
             elif samples:
                 log.info(f"{g.name}: no CG file from a deciding methylation sample; CpG line not run")
             final = [fuse.decide(e) for e in evs]

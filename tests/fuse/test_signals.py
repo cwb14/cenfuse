@@ -175,6 +175,7 @@ RULE_ROWS = {
     "fam_only": ("composition", "families", ".", "fam_only"),
     "fam_over_low": ("composition", "families", ".", "fam_over_low"),
     "cpg_elsewhere": ("sequence", "satellite", "cpg", "cpg_elsewhere"),
+    "cpg_dip": ("sequence", "satellite,cpg", ".", "cpg_dip"),
     "meth_support": ("sequence", "satellite,meth", ".", "."),
 }
 FAR = ("5000001", "5500000")      # every signal's own place, 3.5 Mb from the call

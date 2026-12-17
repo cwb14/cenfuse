@@ -344,7 +344,8 @@ def on_chromosome(res: dict | None, chrom: str) -> dict | None:
     v = res.get("hic") or {}
     vc = res.get("cis") or {}
     sv, svc = loo.status_on(v, chrom), loo.status_on(vc, chrom)       # the tests without this chromosome (loo)
-    return dict(start=int(x["start"]), end=int(x["end"]), gc=float(x["gc"]), status=res["status"], window=res["window"],
+    return dict(start=int(x["start"]), end=int(x["end"]), gc=float(x["gc"]), status=res["status"], p=float(res["p"]),
+                window=res["window"],
                 validated=sv == "pass", support=sv == "support",
                 agrees=bool((v.get("by_window") or {}).get(res["window"], {}).get(chrom)),
                 cis_validated=svc == "pass", cis_support=svc == "support",

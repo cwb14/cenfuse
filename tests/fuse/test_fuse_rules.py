@@ -774,6 +774,26 @@ def test_cpg_contests_a_sequence_call_without_moving_it():
     assert d["call"] == (1_000_000, 1_400_000) and d["confidence"] == "low" and d["against"] == ["cpg"]
 
 
+def test_a_cpg_dip_lifts_a_low_call_to_medium_and_no_further():
+    """0.20 (cdr.Chrom.supports): only a low sequence call, only to medium, and not a contested one."""
+    e = ev(conf="low")
+    e.cpg_dip = lambda s, t: (s, t) == (1_000_000, 1_400_000)
+    d = fuse.decide(e)
+    assert d["confidence"] == "medium" and "cpg" in d["support"] and "cpg_dip" in d["flags"] and d["rule"] == "cpg_dip"
+    assert d["relation"] == "concordant" and d["call"] == (1_000_000, 1_400_000)
+    e.cpg_dip = lambda s, t: False
+    assert fuse.decide(e)["confidence"] == "low"
+    for conf in ("medium", "high"):
+        x = ev(conf=conf)
+        x.cpg_dip = lambda s, t: True
+        assert fuse.decide(x)["confidence"] == conf and "cpg_dip" not in fuse.decide(x)["flags"]
+    x = ev(peak=30_000_000)                                       # two lines against it, high -> low: CpG does not undo that
+    x.cpg = lambda s, t: (40_000_000, 40_050_000)
+    x.cpg_dip = lambda s, t: True
+    d = fuse.decide(x)
+    assert "hic" in d["against"] and d["confidence"] == "low" and "cpg_dip" not in d["flags"]
+
+
 def test_cpg_and_hic_against_a_kept_call_lower_it_once_each():
     e = ev(peak=30_000_000)                                       # a contesting Hi-C peak: high -> medium
     e.cpg = lambda s, t: (40_000_000, 40_050_000)

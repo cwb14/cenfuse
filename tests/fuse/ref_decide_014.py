@@ -291,7 +291,8 @@ def decide_014(ev: Evidence) -> dict:
         if relation == "sequence_only" and "meth" in support:
             relation = "concordant"
     elif source == "composition":      # a trough alone is low; tested against Hi-C's peaks genome-wide, medium
-        conf = "medium" if not {"rep_only", "fam_only", "fam_over_low"} & set(flags) and ev.at.get("validated") else "low"
+        conf = "medium" if "rep_only" in flags or (not {"fam_only", "fam_over_low"} & set(flags) and ev.at.get("validated")) \
+            else "low"                                   # 0.20: a repeat-density peak alone is medium (future.md #80)
     elif {"cis_trans_pair", "cis_end_pair"} & set(flags):
         conf = "low"                                # 0.16: shaped on one genome, no confident call
     elif "cis_only" in flags or "hic_medium_peak" in flags or "hic_denovo_only" in flags:

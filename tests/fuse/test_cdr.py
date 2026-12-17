@@ -135,6 +135,34 @@ def test_gate():
     assert g.gate_pass.all() and (g.gate_k == 0).all()
 
 
+def test_gate_takes_low_references_only_when_confident_ones_are_too_few():
+    """0.20: as the Hi-C gate. Low calls with dips pass it, low calls without do not, and four confident ones decide alone."""
+    t = pd.DataFrame(dict(chrom=[f"c{i}" for i in range(8)], confidence="low", pos_p=0.02))
+    assert cdr.gate(t).gate_pass.all() and (cdr.gate(t).gate_n == 7).all()            # its own P never counts
+    assert not cdr.gate(t.assign(pos_p=np.linspace(0.06, 1, 8))).gate_pass.any()      # wrong calls: P as chance gives
+    t.loc[:3, "confidence"] = "high"
+    t.loc[:3, "pos_p"] = 0.6
+    assert not cdr.gate(t).gate_pass.any() and cdr.gate(t).gate_n.max() == 4
+
+
+def test_supports_needs_the_calls_own_dip_and_no_rival():
+    n, rng = 6000, np.random.default_rng(1)
+    cen = np.zeros(n, bool)
+    cen[1000:1100] = True
+    sat = cen.copy()
+    sat[4000:4100] = True
+
+    def chrom(*dips):
+        y = 0.8 + 0.02 * rng.standard_normal(n)
+        for a in dips:
+            y[a:a + 20] = 0.1
+        return cdr.Chrom(np.vstack([y * 100, np.full(n, 100.0), np.full(n, 50.0)]), cen, sat, n * B)
+    call = (1000 * B, 1100 * B)
+    assert chrom(1040).supports(*call)
+    assert not chrom().supports(*call) and not chrom(4040).supports(*call)
+    assert not chrom(1040, 4040).supports(*call)                                      # a rival array holds one too
+
+
 def _chrom(y, length=None):
     b = np.vstack([y * 100, np.full(len(y), 100.0), np.full(len(y), 50.0)])   # 100 calls, 50 rows per bin
     m = np.ones(len(y), bool)

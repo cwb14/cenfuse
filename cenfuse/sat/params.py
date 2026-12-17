@@ -196,7 +196,7 @@ REASON = {
     "chrom_min_bp": "prior: min family bp on a chromosome / min main cluster (bp) = S_MIN",
     "cluster_gap": "prior: arrays closer than this form one cluster; also the co-centromeric distance (bp)",
     "min_concentration": "the main cluster holds the majority of a chromosome's family bp (median over chromosomes)",
-    "max_subtel_frac": "majority share: of a family's bp beyond the outermost genes (terminal) or near ends, and of genomes in the subtelomeric vote",
+    "max_subtel_frac": "majority share: of a family's bp in the end zones with no gene beyond (terminal) or near ends, and of genomes in the subtelomeric vote",
     "subtel_frac_len": "end zone (near_end flag; near-end grade; subtelomere when a sequence has < 2 gene loci), fraction of length",
     "max_gene_ratio": "centromeres are gene-poor: main clusters at >= half the genome's gene density are not centromeric",
     "strong_prevalence": "'strong' and dominant families are centromeric on the majority of chromosomes",

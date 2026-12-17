@@ -96,6 +96,7 @@ RULE_TEXT = {"sequence": "the sequence call as it is", "hic_agrees": "the sequen
              "hic_moved": "moved by a strong validated Hi-C peak", "hic_strong_peak": "placed by a strong validated Hi-C peak",
              "hic_medium_peak": "placed by a medium validated Hi-C peak", "hic_offset": "the sequence call, contested by Hi-C",
              "cpg_elsewhere": "the sequence call, contested by CpG", "meth_support": "the sequence call, methylation agreeing",
+             "cpg_dip": "the sequence call, the chromosome's CpG dip in it",
              "fold_offset": "the sequence call, contested by the arm fold",
              "align_offset": "the sequence call, contested by the trans arm alignment",
              "hic_denovo_offset": "the sequence call, contested by Hi-C's prior-free peak",

@@ -84,7 +84,7 @@ same set.
 | competing cluster | see the terms above → two levels lower; reported in `seq_alt_*` | which array holds the kinetochore is not in the sequence (mouse: the major satellite outweighs the CENP-A minor satellite) |
 | chain of partial hits | a concentrated family under half tandem and under half whole is no satellite: a call with under 20 kb of real satellite on it is `partial_chain`, `low`, at most `medium` where a core of a decisive signature (or of a lineage the family is not made of) overlaps it; a narrower strong core inside narrows it (`chain_to_core`) | one tandem copy of a retrotransposon can found a family of its fragments (*Glycine dolichocarpa*) |
 | honesty cap | centromeric families exist, none dominates, no decisive CRM signature → satellite calls `low` (`no_dominant_satellite`), except those an LTR core agrees with | satellite evidence alone cannot tell a centromeric array from an interstitial one |
-| genes | families whose main clusters hold ≥ half the genome's gene density are vetoed; subtelomeric = beyond the outermost genes; a call denser in genes than its chromosome is flagged `gene_rich` | potato from the FASTA: 2/11 right, with genes 4/11 |
+| genes | families whose main clusters hold ≥ half the genome's gene density are vetoed; subtelomeric = in the terminal 5% with no gene beyond (since 0.20; before, everything beyond the outermost gene, however far from the end); a call denser in genes than its chromosome is flagged `gene_rich` | potato from the FASTA: 2/11 right, with genes 4/11 |
 
 ## One locus per chromosome: a test of the satellite line (`sat/karyotype.py`)
 
@@ -221,7 +221,7 @@ trough still chooses between a satellite call's two clusters at an end (`at_chos
 **What it may change.** It runs where most chromosomes have no sequence call (a long-unit array counts as none) or a `low`
 one with a competing cluster. It never moves a confident satellite or LTR call. Where the troughs passed their test or Hi-C's
 prior-free peaks validated them:
-- A chromosome nothing else places takes its trough (`at_only`: `low`; `medium` where validated); a trough at an end
+- A chromosome nothing else places takes its trough (`at_only`: `low`; `medium` where validated or, since 0.20, where the genome test reached P ≤ 0.01); a trough at an end
   gives way to one clear of the ends (`at_interior`) or places nothing (`at_terminal`), as above.
 - On a `low` call no other rule changed, with a competing cluster, the trough's deepest window on that cluster and not on the
   call chooses the cluster (`at_chose_alt`), still `low` unless Hi-C or methylation agrees there; not where validated Hi-C
@@ -263,7 +263,7 @@ are silent once the arrays are left out.
 
 **Calls.** The densest window at the chosen size, widened to its half-height run.
 
-**What it may change.** Like a trough, it places only a chromosome nothing else places, `low` (`rep_only`). Where the line
+**What it may change.** Like a trough, it places only a chromosome nothing else places, `medium` since 0.20 (`rep_only`). Where the line
 passed its own test and its peaks agree beyond chance (`pass` or `support`) with Hi-C's prior-free peaks, or with the cis
 extremes for a `cis_only` call, it is the second line of a Hi-C call on a chromosome without a sequence call that it agrees
 with: the call takes its interval and rises a level (`rep_pair`). Since 0.19 that test takes chance over the span its
@@ -593,8 +593,8 @@ repeat peak alone `low`.
 | `cis_agrees`, `cis_only`, `cis_elsewhere`; flag `cis_near` | gate failed; the cis signal tested against the LTR cores (`support` or `pass`) or by trans contacts (`pass`) | the extreme at the call: one level up; within 4 bins: nothing; farther: at `pass` a `low` call moves to it, still `low`, and a confident call stays, `contested`, one level lower; at `support` both stay, flagged; a chromosome without a call takes the extreme, `low` |
 | `cis_trans_pair` | the LTR cores and the trans contacts both pass the cis signal; this chromosome's own trans peak lies at its extreme; a confident call elsewhere | moves to the extreme, `low` (a named heuristic) |
 | `cis_end_pair`; flag `cis_blind` | the cis signal tested by trans contacts; a call in a terminal eighth, the extreme elsewhere | a `low` call moves to the interior extreme where its own trans peak lies, `low` (a named heuristic); else kept, flagged |
-| `at_only`, `at_denovo_pair`; flags `at_interior`, `at_terminal` | no call yet; AT troughs passed (or validated by Hi-C's prior-free peaks); or a trough and a clean prior-free peak that placed no call agree, in a genome where the two agree beyond chance | the trough, `low` (`at_only` with validated troughs: `medium`); a deepest trough centred in a terminal 5% gives way to the deepest trough clear of the ends (`at_interior`) or places nothing (`at_terminal`), unless Hi-C tested against the troughs agrees with it on this chromosome |
-| `rep_only` | no call yet; the repeat-density test passed | the densest repeat stretch, `low` |
+| `at_only`, `at_denovo_pair`; flags `at_interior`, `at_terminal` | no call yet; AT troughs passed (or validated by Hi-C's prior-free peaks); or a trough and a clean prior-free peak that placed no call agree, in a genome where the two agree beyond chance | the trough, `low` (`at_only`: `medium` where the troughs were validated or, since 0.20, their one-per-chromosome test reached P ≤ 0.01 and the deepest trough itself placed the call); a deepest trough centred in a terminal 5% gives way to the deepest trough clear of the ends (`at_interior`) or places nothing (`at_terminal`), unless Hi-C tested against the troughs agrees with it on this chromosome |
+| `rep_only` | no call yet; the repeat-density test passed | the densest repeat stretch, `medium` (since 0.20; `low` before) |
 | `fam_only` | no call yet; the repeat-family test passed (or, flag `fam_rep_pair`, its windows passed the test against the repeat-density peaks and overlap the peak here) and this chromosome's window holds at least 3 family K-mers | the strongest family window, `low` |
 | `fam_over_low` | the repeat-family test passed (or the pair test with the repeat-density line, as for `fam_only`: flag `fam_rep_pair`) and this chromosome's window holds at least 3 family K-mers; a `low` satellite call no other rule changed, outside the terminal eighths, whose satellite failed the one-per-chromosome test or has no dominant family (or the weak-satellite fallback); the family window farther from it than the wider of the two; no other line speaking to the call (Hi-C reading, agreeing LTR core, tested AT trough or repeat-density peak, centromere-like methylation, CpG line) | the family window, `low` |
 | `at_chose_alt` | AT troughs passed; a `low` call with a competing cluster; the deepest trough window on the cluster, not on the call; not where validated Hi-C can tell the two apart | that cluster, `low` unless another line agrees there (a named heuristic) |
@@ -607,8 +607,10 @@ repeat peak alone `low`.
 | `cpg_elsewhere` | the CpG gate passed; the call's arrays have data and no dip, while another array holds a positional one | `contested` ([CpG kinetochores](#cpg-kinetochores-cdrpy)); never moved |
 | `meth_support` | a kept call that methylation alone confirms (`centromere_like`) | `concordant`, one level up |
 
-CpG kinetochores are added after the integration; the CpG gate is computed on the provisional calls. CpG never moves or raises a
-call.
+| `cpg_dip` (0.20) | the CpG gate passed; a `low` sequence call with no line against it; its own arrays pass the positional test, and no other array of the chromosome holds a CDR-like dip | `concordant`, `medium` (never `high`) |
+
+CpG kinetochores are added after the integration; the CpG gate is computed on the provisional calls (`high` ones, with `medium`
+and then `low` ones where there are fewer than four). CpG never moves a call.
 
 ## Reading the integration (`morphology.py`, `interpret.py`)
 
