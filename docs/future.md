@@ -3,7 +3,7 @@
 Open problems after cenfuse 0.19.3, for developers. Each entry gives the problem, its evidence, what would settle it
 (**Settle**) and where to start (**Code**). Entry numbers are stable (the code, tests and docs cite `future.md #N`); a closed
 entry keeps its number as one line under [Closed entries](#closed-entries). Release history: [CHANGELOG.md](../CHANGELOG.md).
-The next new entry is 88.
+The next new entry is 90.
 
 **Status.** *open*; *partly done*; *built, unchecked* (in the code, untested by truth); *waiting for data*; *user's decision*.
 Ideas measured and not adopted: [Tested, not adopted](#tested-not-adopted) and [Tried and set aside](#tried-and-set-aside-not-in-designmd).
@@ -84,7 +84,7 @@ clusters (40 chromosome-runs where the second array is right) and yeasts' AT tro
 ## All entries
 
 Grouped by area below; each entry opens with its status.
-- **Open:** 2, 6, 16, 27, 28, 38, 41, 42, 43, 45, 48, 49, 50, 51, 54, 55, 57, 61, 70, 71, 72, 77, 78, 79, 81, 82, 86, 87.
+- **Open:** 2, 6, 16, 27, 28, 38, 41, 42, 43, 45, 48, 49, 50, 51, 54, 55, 57, 61, 70, 71, 72, 77, 78, 79, 81, 82, 86, 87, 88, 89.
 - **Partly done:** 1, 5, 8, 9, 10, 14, 15, 34, 35, 37, 39, 44, 46, 47, 52, 53, 56, 58, 60, 62, 63, 65, 66, 73, 76, 83, 84, 85.
 - **Built, unchecked by truth:** 30, 31, 32, 68, 74. **Waiting for data:** 4, 13, 22, 29. **User's decision:** 7, 80.
 - **Tested, not adopted:** 3, 40, 67, 75 ([below](#tested-not-adopted)). **Closed:** 11, 12, 17-21, 23-26, 33, 36, 59, 64, 69
@@ -343,7 +343,8 @@ to report a release. Scores and the per-chromosome story: [benchmark.md](benchma
   The code already rejects one-end against both-ends as a test (rice TrsC sits at one end), and with gene models the subtelomere
   ends at the outermost gene, which a gene-bearing telocentric arm would move past the centromere. **Idea.** Give the VGP runs
   gene models (miniprot from a related proteome, as LTR_peel already runs), and check how the FASTA-only runs of the mouse and
-  chicken, whose telocentric chromosomes pose the same case, classify their centromeric families.
+  chicken, whose telocentric chromosomes pose the same case, classify their centromeric families. Tried on
+  all VGP runs: #89.
 - **Quail: the other misses.** On chr15, 21 and 36 the call took a 33-bp cluster (sat06_33) 4.7-7.3 Mb from CENP-A, which sits
   on 41-bp (sat03_41) or 31-bp (sat07_31) arrays, the families cenfuse did call centromeric (on 17 and 4 chromosomes). On W the
   call took a 291-bp cluster 6.4 Mb away. Z's CENP-A sits on a 1,907-bp family set aside as `dispersed` (concentration 0.38),
@@ -356,7 +357,7 @@ to report a release. Scores and the per-chromosome story: [benchmark.md](benchma
   job at once in chunk order, so the ~35 models search the same 2-Mb chunk together, and on chunks full of 41- and 31-bp arrays
   each search probably holds many hits. Across 428 finished VGP runs, peak memory tracked genome size, not thread count.
   **Idea.** Bound the searches in flight on one chunk, or size threads from free memory, so that `-t` cannot exceed a node's
-  memory. The VGP batch now caps threads with a per-genome file.
+  memory. The VGP batch now caps threads with a per-genome file. Raw hits kept to the end: #61.
 - **Settle:** each idea passes on the development genomes under rules 1-9. Then the frog and the quail are rescored to report,
   and the quail's 22 right calls stay right. **Code:** `sat/classify.py` (family roles, `terminal_bp`, `end_zone`),
   `sat/centromere.py` (`satellite_call`), `fuse.py` (`decide`, `_confidence`), `sat/annotate.py` (`search_genome`),
@@ -489,6 +490,39 @@ centromere on a minor one or on none. Cotton CM104175.1 is a related case: satel
   the most model-like array of each chromosome lies within 1 Mb of CENH3 no more often than the largest (8 of 13 each).
 - **Settle:** no confident call on those 8 *N. benthamiana* chromosomes, and no right satellite call of the development
   benchmark lost. **Code:** `sat/centromere.py`, `fuse.py`.
+
+### 89. Gene models drop near-end centromeric families in vertebrates
+
+Open. The VGP batch (586 vertebrate genomes, 0.19.3, 2026-12) ran every genome without gene models and again with them (an
+existing RefSeq, GenBank or Ensembl annotation of the same assembly for 561, miniprot alignments of a related species' proteins
+for 25). The gene runs reuse the first run's satellite search, so only the gene-dependent stages differ. Of 17,995 chromosomes,
+10,581 calls stay, 1,539 move, 338 are gained and 1,223 are lost (45 `high`, 225 `medium`, 953 `low`). Lost calls sit near an
+end (median 2.6% of the chromosome's length from it, against 12.3% for calls that stay). Two gene rules in `sat/classify.py`
+take away the family under the call.
+- **Outermost-gene subtelomere (377 lost calls, 205 confident, 189 of these in birds).** With 2 or more gene loci on a
+  chromosome, `terminal_bp` counts everything between an end and its outermost gene as subtelomere, and a family with most of its
+  bp there is `subtelomeric` (`max_subtel_frac`). 176 of the 205 confident calls lie beyond the outermost annotated gene of their
+  chromosome (3 on chromosomes with no gene). The rule assumes a centromere has a gene-bearing arm on both sides even next to an
+  end (*Fragaria* Chr1D). A telocentric or acrocentric chromosome with a gene-free short arm breaks that, and birds have many.
+  Genes also widen the zone. The gene-free stretch at the called end is longer than the 5% end zone on 53% of these chromosomes
+  (median 5.8% of the length), and half of these calls lie beyond the 5% zone.
+- **Gene ratio (802 lost calls, 43 confident).** A family whose main clusters hold at least half the genome's gene density is
+  not centromeric (`max_gene_ratio`) and becomes `interstitial`. Which genes sit in those clusters (real genes, gene models on
+  satellite arrays, or wide clusters that span gene-rich flanks) was not traced.
+- **Truth.** On the six development genomes with CENP-A truth in the batch (bonobo, chimpanzee, Bornean orangutan, horse,
+  chicken, stickleback; 97 chromosomes, frozen scorer, rule overlap), right calls go from 79 to 78, wrong from 9 to 7 and no call
+  from 9 to 12. The horse's 2 right `medium` calls fall to `low`. Chicken goes from 5 right and 6 wrong to 4 and 4, all `low`.
+  So the truth cannot say whether the 270 confident calls lost elsewhere were right. The one-per-chromosome satellite test flips
+  in 79 genomes, 47 from pass to fail (19 of them birds) and 32 from fail to pass (chicken among them).
+- **Idea.** Let gene models only narrow the subtelomere, to the part of the end zone that lies beyond the outermost gene, which
+  is what the *Fragaria* case asks of them. Genes could then never make a family more subtelomeric than the FASTA alone does.
+  For the gene ratio, first see which genes the lost families' clusters hold. #88's quail idea (gene models for the VGP runs) was
+  tried here, and the quail was not scored.
+- **Settle:** on development genomes with gene models and telocentric or acrocentric chromosomes (chicken, horse, mouse), no right
+  call lost, and the confident VGP calls lost beyond the outermost gene come back (rules 1-3). **Code:** `sat/classify.py`
+  (`terminal_bp`, `near_end_sides`, `family_metrics`, `assign_roles`), `sat/params.py` (`max_subtel_frac`, `max_gene_ratio`,
+  `subtel_frac_len`). Runs: the VGP batch's runs/cenfuse (no genes) and runs/cenfuse_genes (with genes; per-chromosome
+  comparison in genes_vs_main.tsv).
 
 ## LTR retrotransposons
 
@@ -1297,6 +1331,18 @@ feature-class test builds dense N × N matrices and is skipped above 15,000 bins
 aside](#tried-and-set-aside-not-in-designmd). **Settle:** profile the rhesus peak; then a `--max-memory` option limiting concurrent
 long-model searches, with identical outputs; the feature-class statistic from the sparse matrix. **Code:** `sat/annotate.py`,
 `hicfuse.py` (`feature_contacts`).
+
+**Raw hits kept to the end (VGP batch, 2026-12).** `search_genome` keeps every hit nhmmer reports (E ≤ 10, `NHMMER_REPORT_E`) as
+an 11-field tuple in `out[c]` until the whole genome is searched, and only then runs the significance test per chromosome. The
+short-beaked echidna (GCF_015852505.1, 2.2 Gb) reported 171.5 M raw hits and kept 0.7 M (0.4%) as monomers. A row takes about
+264 bytes (measured with `tracemalloc`), so the raw rows alone come to about 45 GB of the run's 106-GiB peak (24 threads, 2 h 43
+min). Fewer threads did not help. The run was killed at its memory limit with 29 threads (55 GB), 17 (85 GB) and 8 (91 GB, 60%
+through the search). The rhesus peak may be the same cost (not checked). The v4-v5 trial of freeing hit rows ([Tried and set
+aside](#tried-and-set-aside-not-in-designmd)) was measured when per-search pipelines held most of the memory. **Idea.** Run
+`significant`, `drop_multimer_hits` and `resolve_overlaps` on each chromosome as soon as its last chunk is collected (all three
+work per chromosome, so the output is unchanged), and keep rows in typed arrays rather than tuples. The peak would then follow the
+largest chromosome's raw hits, not the genome's. **Settle:** identical monomer and array tables on the stored genomes, and the
+echidna's peak measured again.
 
 ### 62. Hi-C engine speed
 
