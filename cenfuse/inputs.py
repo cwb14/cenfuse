@@ -5,7 +5,8 @@ The chromosome set: an assembly also holds unplaced scaffolds, and every line ne
 engine's prevalence tests count chromosomes; Hi-C and methylation need chromosome-scale sequences). cenfuse takes the
 sequences GENOME_DIR/<genome>.chromosomes.txt lists (one name per line), else the methylation engine's rule
 (track.chromosome_count: the sequences above the first tenfold drop in sorted length once half the assembly is
-accounted for, all sequences when there is no such drop, unless the small ones among them are a gradual scaffold tail;
+accounted for, all sequences when there is no such drop, unless the small ones among them are a gradual scaffold tail),
+without the sequences named like unplaced scaffolds and without a tail of tiny sequences (chromosome_set;
 the --classify-from targets keep cenfuse 0.8's rule, which has no tail test). It hands the same set to all three
 engines through a view of the genome directory: the FASTA is a symlink and its .fai lists the chromosomes only, so
 nothing is copied.
@@ -15,15 +16,18 @@ or the lone hic/<g>.<ext> is one library named 'hic' (docs/plants.md)."""
 from __future__ import annotations
 
 import os
+import re
 from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 import pysam
 
 from . import telomere
-from .meth.track import chromosome_count, tenfold_count
+from .meth.params import GAP_FOLD
+from .meth.track import _half_index, chromosome_count, tenfold_count
 from .sat.genomes import GENE_EXT, _fasta_name, load_fai
 from .sat.te import TE_EXT
 from .sat.util import SatelliteError
@@ -35,6 +39,8 @@ HIC_EXT = HIC_MAIN + HIC_OTHER        # hic.io.pairs_format reads the layout
 CHROM_LIST = ".chromosomes.txt"      # GENOME_DIR/<genome>.chromosomes.txt: the user's chromosomes, one name per line
 RULE_SOURCE = "length rule"          # GenomeInputs.chrom_source: what set the chromosomes
 LEGACY_SOURCE = "length rule of cenfuse 0.8 (--classify-from target)"
+MIN_CHROM_SHARE = 1e-3               # a tail of tiny sequences: most of the set under this share of the assembly (heuristic;
+                                     # 97% of the 14,901 chromosomes NCBI lists for 565 VGP assemblies hold more)
 READS = ".pairs[.gz], .cool, .mcool, .allValidPairs[.gz] (HiC-Pro) or .merged_nodups.txt[.gz] (Juicer)"
 # Hi-C files cenfuse does not read, and how to make one it does (README recipe): better a clear stop than a silent run
 # without the Hi-C the user gave
@@ -138,12 +144,58 @@ def hic_libraries(folder: Path, name: str) -> list:
     return out
 
 
+def _name_stem(name: str) -> str:
+    """The name up to its first digit: CM071894.1 -> CM, chr01 -> chr, scaffold_12 -> scaffold_."""
+    return re.match(r"\D*", name).group(0)
+
+
+def scaffold_names(order: list, fai: dict) -> set:
+    """Name stems of unplaced scaffolds; order = the names, longest first. An assembly usually names its chromosomes
+    one way and its scaffolds another (GenBank CM... and JA..., RefSeq NC_ and NW_). A stem is a scaffold stem when none
+    of the sequences holding half the assembly has it, at least two sequences share it (a lone chrX or chrY is no
+    group), and their median length is under 1/GAP_FOLD of those sequences' median (Brassica A01.. and C01.. are two
+    stems of one size)."""
+    L = np.array([fai[c] for c in order], float)
+    top = _half_index(L) + 1
+    top_stems, groups = {_name_stem(c) for c in order[:top]}, {}
+    for c in order:
+        groups.setdefault(_name_stem(c), []).append(fai[c])
+    return {s for s, v in groups.items()
+            if s not in top_stems and len(v) > 1 and GAP_FOLD * np.median(v) < np.median(L[:top])}
+
+
+def _named_set(fai: dict) -> list:
+    """The chromosome_count longest sequences without those named like unplaced scaffolds (scaffold_names)."""
+    order = sorted(fai, key=lambda c: -fai[c])
+    keep = order[:chromosome_count(fai.values())]
+    stems = scaffold_names(order, fai) if len(keep) > 1 else set()
+    return [c for c in keep if _name_stem(c) not in stems]
+
+
+def _large(names: list, fai: dict) -> list:
+    floor = MIN_CHROM_SHARE * sum(fai.values())
+    return [c for c in names if fai[c] >= floor]
+
+
+def tiny_tail(fai: dict) -> bool:
+    """Whether most sequences of the named set each hold under MIN_CHROM_SHARE of the assembly: a scaffold tail without
+    the length gap the count looks for."""
+    names = _named_set(fai)
+    return len(names) > 2 * len(_large(names, fai)) > 0
+
+
 def chromosome_set(fai: dict, legacy: bool = False) -> dict:
-    """The n longest sequences, in .fai order; n = the methylation engine's chromosome count (track.chromosome_count),
-    or cenfuse 0.8's (track.tenfold_count) when legacy: a --classify-from target is a contig assembly, with no
-    chromosome/scaffold distinction for the tail test to find."""
-    n = (tenfold_count if legacy else chromosome_count)(fai.values())
-    keep = set(sorted(fai, key=lambda c: -fai[c])[:n])
+    """The chromosomes, in .fai order: the n longest sequences, n = the methylation engine's chromosome count
+    (track.chromosome_count), or cenfuse 0.8's (track.tenfold_count) when legacy: a --classify-from target is a contig
+    assembly, with no chromosome/scaffold distinction for the tail test to find. Since 0.20, without legacy, sequences
+    named like unplaced scaffolds are left out (scaffold_names), and of a tail without a length gap (tiny_tail) only the
+    sequences that hold MIN_CHROM_SHARE of the assembly stay. Why: 565 VGP assemblies with NCBI chromosome lists
+    (docs/design.md, Choices tested and rejected)."""
+    if legacy:
+        keep = set(sorted(fai, key=lambda c: -fai[c])[:tenfold_count(fai.values())])
+    else:
+        names = _named_set(fai)
+        keep = set(_large(names, fai) if tiny_tail(fai) else names)
     return {c: L for c, L in fai.items() if c in keep}
 
 
@@ -192,6 +244,12 @@ def _chromosomes(gdir: Path, name: str, fai: dict, legacy: bool) -> tuple[dict, 
             note += f"; the other {dropped} sequences ({left_bp:,} bp) are not analyzed"
         return chroms, source, [note]
     notes = [f"chromosome set by the {source}"]
+    if not legacy and tiny_tail(fai):
+        msg = (f"no length gap separates chromosomes from scaffolds: the {len(chroms)} sequences that each hold at least "
+               f"{MIN_CHROM_SHARE:.1%} of the assembly are analyzed, scaffolds probably among them; list the chromosomes "
+               f"in {name}{CHROM_LIST}")
+        log.warning(f"{name}: {msg}")
+        return chroms, source, notes + [msg]
     if dropped and not legacy and len(chroms) < tenfold_count(fai.values()):
         # the 0.9 tail cut fired: length cannot tell a small chromosome cut with the tail from a scaffold, so say so
         notes.append(f"the set ends at a gradual tail of short sequences: {dropped} shorter sequences ({left_bp:,} bp) "

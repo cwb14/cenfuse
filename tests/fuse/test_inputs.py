@@ -236,3 +236,33 @@ def test_a_hic_sample_named_like_a_missing_value_keeps_its_name(tmp_path, sample
     (d / "lib.pairs.gz").write_text("")
     (d / "g.tsv").write_text(f"sample\tfile\n{sample}\tlib.pairs.gz\n")
     assert [(x.name, x.path.name) for x in inputs.hic_libraries(d, "g")] == [(sample, "lib.pairs.gz")]
+
+
+def test_sequences_named_like_scaffolds_are_not_chromosomes():
+    """Lengths fall as a power of the rank, so each is within tenfold of the running median and no gap shows: length
+    takes every sequence, the names tell chromosomes from scaffolds (as in 142 of 565 VGP assemblies)."""
+    size = [int(150e6 / (i + 1) ** 1.4) for i in range(330)]
+    chroms = {f"CM{i:06d}.1": L for i, L in enumerate(size[:30])}
+    fai = {**chroms, **{f"JAAA010{i:06d}.1": L for i, L in enumerate(size[30:])}}
+    assert inputs.chromosome_count(fai.values()) == 330
+    assert set(inputs.chromosome_set(fai)) == set(chroms)
+
+
+def test_subgenome_and_sex_chromosome_names_are_not_scaffolds():
+    napus = {**{f"C{i:02d}": 60_000_000 for i in range(1, 10)}, **{f"A{i:02d}": 35_000_000 for i in range(1, 11)}}
+    assert inputs.chromosome_set(napus) == napus                                      # A01.. hold no half, same size
+    xy = {**{f"chr{i}": int(2e8 - 6e6 * i) for i in range(1, 20)}, "chrX": 60_000_000, "chrY": 9_000_000}
+    assert inputs.chromosome_set(xy) == xy                                            # one sequence is no group
+
+
+def test_a_tail_without_a_gap_keeps_the_large_sequences_and_says_so(tmp_path, monkeypatch, caplog):
+    fai = {f"s{i}": int(130e6 / (i + 1) ** 1.7) for i in range(400)}                  # one name style, no tenfold drop
+    floor = inputs.MIN_CHROM_SHARE * sum(fai.values())
+    assert inputs.chromosome_count(fai.values()) == 400 and inputs.tiny_tail(fai)
+    assert set(inputs.chromosome_set(fai)) == {c for c, L in fai.items() if L >= floor}
+    _assembly(tmp_path, "asm", fai)
+    monkeypatch.setattr(log, "propagate", True)
+    with caplog.at_level(logging.WARNING, logger="cenfuse"):
+        g = inputs.discover(tmp_path)[0]
+    assert any("asm.chromosomes.txt" in n and "no length gap" in n for n in g.notes)
+    assert any("no length gap" in r.getMessage() for r in caplog.records)

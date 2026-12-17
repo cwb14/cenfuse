@@ -174,6 +174,7 @@ Every numeric constant cenfuse decides with, as the code states it: module, name
 
 | constant | value | reason | mark |
 |---|---|---|---|
+| `MIN_CHROM_SHARE` | `1e-3` | a tail of tiny sequences: most of the set under this share of the assembly (heuristic; 97% of the 14,901 chromosomes NCBI lists for 565 VGP assemblies hold more) | heuristic |
 | `LEFT_OUT_MAX` | `100` | the longest sequences outside the chromosome set read for left_out (two telomere.TERM_SEARCH reads each) |  |
 
 ## `meth/bins.py`

@@ -657,7 +657,7 @@ Every threshold is fixed, with its reason. cenfuse's are in `cenfuse/params.py`;
 | repeat families | 31-mers, 1 in 32 in every genome; windows 0.1, 0.3, 1 and 3 Mb; ≥ 3 copies to be concentrated on a chromosome, ≥ 1.5 N copies in all; periods ≤ 15 bp left out; P ≤ 0.01 | odd K, the longest a 64-bit integer holds (copies at 90% identity still share 4% of their 31-mers); the rate the line was developed at; a ×3 series from fungal to large-genome centromeres; the fewest that show a cluster beyond a pair, on half of N; a period of half the K-mer or less is a tandem unit; as the repeat-density line |
 | random draws | 10,000 (one-per-chromosome, AT troughs, both repeat lines); 200 (cis maps, CpG rotations, the Hi-C engine's null) | P resolution 1e-4; 0.005, 10× finer than the CpG dip's 0.05 |
 | telomeres | ≥ 300 bp at half density; ≥ 100 bp at the end; a tenth density at the end | ~40 copies of a 7-bp unit; trimmed telomeres; a named heuristic |
-| chromosome set | the first tenfold drop in length after half the assembly; a gradual tail cut | a named heuristic |
+| chromosome set | the first tenfold drop in length after half the assembly; a gradual tail cut; since 0.20 sequences named like unplaced scaffolds left out (a name stem of at least two sequences that none of those holding half the assembly has, tenfold shorter in the median), and a tail of tiny sequences (< 0.1% of the assembly each) cut with a warning | a named heuristic |
 
 ## Choices tested and rejected
 
@@ -686,6 +686,7 @@ Every threshold is fixed, with its reason. cenfuse's are in `cenfuse/params.py`;
 | CpG choosing between arrays | not done; a dipless call is contested where another array holds a positional dip | least-methylated window: on the CDR 3/23; most prominent valley across clusters: wrong cluster on 8-10/25 |
 | a centromeric region (call + nearby clusters) | not reported | precision 0.07 in apes: an interspersed family chains whole chromosomes |
 | the chromosome set | tenfold drop, tapering tail cut, optional list | the drop alone kept 5,614 extra scaffolds over 121 polyploid assemblies; other cuts dropped dot chromosomes or microchromosomes |
+| scaffold tails without a length gap (0.20) | the names, then a share of the assembly where no name tells | 565 VGP assemblies scored on NCBI's chromosome lists (held-out genomes left out): 0.19.3's rule kept 15,532 scaffolds in 142 of them and missed 541 of 14,901 chromosomes; with the names 13 and 541, no assembly worse. By length alone: a cutoff on the median of the sequences holding half the assembly, 156 kept but 2,102 chromosomes missed (bird microchromosomes); a floor of 0.1% of the assembly, 2,337 and 481, with more assemblies wrong |
 | families counted together for dominance | a kind pools the families of one sequence; a chromosome counts for a family when its largest kind holds a related one (same sequence, or period within 15% of the shorter) | sequence alone: changes the main family on 90 of 3,459 chromosomes, with no truth behind it |
 | dominance within subgenomes | not used | real A/B groups lift 27 of 292 capped calls in 20 polyploids, random splits of the same chromosomes 9 |
 | 45S arrays of organelle DNA | the base after the motif and the next 19 | one strand only: large real NORs hold both. The next base alone: 9% of the hits followed by A are nuclear |
