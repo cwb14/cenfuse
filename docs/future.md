@@ -213,6 +213,9 @@ and 149 of 197 on the development genomes. Most confident misses come from centr
 Open. Held out (user's decision, 2026-12-09, the one exception to rule 4). It was scored once and is never tuned against. Each
 idea below comes from this one genome, so it is built and tested on the development genomes (rules 1-3), never on the tapir, which
 is rescored only to report a release.
+- **0.20, the release report.** Run once more from its stored 0.19.3 run and scored the same way: 21 of 25 right, as before. Two
+  right `low` calls (CM062938.1, CM062939.1) rose to `medium` by the CpG rule (`cpg_dip`): 13 `high`, 7 `medium`, 1 `low`. The two
+  wrong `low` calls were not raised and no call moved.
 - **Run and truth.** cenfuse 0.19.3 on the VGP assembly GCA_031878705.1 (NCBI's mTapInd1 hap1, the paper's hap2, 26 chromosomes),
   with HiFi 5mC (reads mapped to both haplotypes, then split), the VGP Dovetail Hi-C and LTR_peel. The truth is the paper's own
   centromeres (Biundo et al. 2026, Commun Biol, 10.1038/s42003-026-10612-2, Supplementary Data 3 and 4), from CENP-A ChIP of the
@@ -297,6 +300,7 @@ is rescored only to report a release.
 Open. Held out (user's decision, 2026-12-11), like the tapir (#87). Each was scored once and is never tuned against. Each idea
 below comes from one genome, so it is built and tested on the development genomes (rules 1-3), and these two are rescored only
 to report a release. Scores and the per-chromosome story: [benchmark.md](benchmark.md#held-out-genomes).
+- **0.20, the release report.** Each was run once more from its stored 0.19.3 run: both call tables are identical to 0.19.3's.
 - **Runs.** cenfuse 0.19.3 with the VGP batch's scripts and frozen code, LTR_peel `tes/` and Hi-C of the assembled individual.
   No gene models, and no 5mC (the frog's long reads are RS II CLR, the quail's HiFi was deposited as consensus FASTA and its
   Nanopore reads as plain FASTQ). *X. tropicalis* v10 (GCA_000004195.4, 10 chromosomes; 60 M Hi-C pairs, SRR10427762,

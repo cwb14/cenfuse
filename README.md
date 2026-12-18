@@ -78,7 +78,7 @@ the call was made.*
 
 ## How good it is
 
-Numbers are from cenfuse 0.19.3 on every benchmark genome: 80 with centromeres mapped on the same assembly by
+Numbers are from cenfuse 0.20.0 on every benchmark genome: 80 with centromeres mapped on the same assembly by
 CENP-A/CENH3 ChIP, CUT&Tag or DiMeLo-seq, and 9 holocentric controls.
 
 - **Satellite centromeres** (mammals, birds, most crops): from the FASTA alone, right on 477 of 510 chromosomes in 37
@@ -90,7 +90,7 @@ CENP-A/CENH3 ChIP, CUT&Tag or DiMeLo-seq, and 9 holocentric controls.
 - **Fungi, *Plasmodium* and *Toxoplasma*** (15 genomes): 78 of 178 chromosomes from the FASTA alone (AT-rich and
   transposon-rich centromeres), 114 of 119 with Hi-C (11 genomes).
 - **Confidence means what it says.** Over all 80 genomes, each with its fullest set of inputs, `high` calls were right
-  558 of 568 times (98%), `medium` 169 of 191 (88%), `low` 213 of 276 (77%).
+  558 of 568 times (98%), `medium` 185 of 207 (89%), `low` 197 of 260 (76%).
 - **Controls stay silent.** Randomized Hi-C changed no call (55 runs); holocentric genomes got no confident call (0 of
   143 chromosomes in 9 genomes, with any input).
 - **On genomes it was not developed on** (22 of the genomes above, scored with 0.16.1, whose rules had never seen them):
@@ -106,7 +106,7 @@ were developed while looking at them; the 22 scored with 0.16.1 are the independ
 
 ![cenfuse on every benchmark genome, by the data it was given](docs/img/performance.png)
 
-*How often cenfuse 0.19.3 finds the centromere, by the data it was given (every benchmark genome;
+*How often cenfuse 0.20.0 finds the centromere, by the data it was given (every benchmark genome;
 [PDF with legend](docs/img/performance.pdf)). **A** one genome with each set of inputs: calls, colored by outcome,
 beside the mapped centromeres (black). **B** every chromosome with a mapped centromere, by inputs (dots beneath) and
 centromere type; gray bars: chance; circles: single genomes. **C** Hi-C changes calls only when it carries real signal. **D** every

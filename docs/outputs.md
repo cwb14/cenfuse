@@ -142,8 +142,9 @@ one level (one per opposing line under a Rabl-axis line, one more when the CpG l
 offsets one); a line listed in `against` without a contest only flags. A call Hi-C moved or placed is `medium`, `high` with
 a second line at its peak (an LTR core, methylation or younger copies) or an agreeing AT trough or repeat-density peak. A call placed
 by the cis signal, a clean `medium` peak or Hi-C alone is `low` (`medium` with such a trough or peak); `cis_trans_pair` and
-`cis_end_pair` calls are always `low`. An AT trough alone is `low`, `medium` where Hi-C validated the troughs; a repeat call
-alone is `low`. The order in which the rules act: [design.md](design.md#integration-fusepy).
+`cis_end_pair` calls are always `low`. An AT trough alone is `low`, `medium` where Hi-C validated the troughs or, since
+0.20, where the troughs' own test reached P ≤ 0.01; a repeat-density peak alone is `medium` (since 0.20), a repeat-family
+window alone `low`. Where the CpG test passes, a CpG dip in a `low` sequence call's own arrays raises it to `medium` (`cpg_dip`). The order in which the rules act: [design.md](design.md#integration-fusepy).
 
 **`rule`.** `sequence` (kept as the sequence line made it); `hic_agrees` (validated Hi-C agrees: concordant); `hic_support` (the
 support tier agrees); `hic_end` (the which-end test); `hic_chose_alt` (Hi-C chose the competing cluster); `hic_moved` (a strong

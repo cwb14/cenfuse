@@ -6,8 +6,9 @@ or `medium`.
 
 ## 0.20.0 (2026-12-18)
 
-- **Benchmark of 0.20.** Every run of the 0.19.3 release was replayed with the 0.20 code on its stored searches (318
-  benchmark runs, 106 panel runs and the 40 runs of the genomes added in 0.17; frozen scorer). No call moved, appeared or
+- **Benchmark of 0.20.** Every run of the 0.19.3 release was replayed with 0.20.0 on its stored searches (318
+  benchmark runs, 106 panel runs and the 40 runs of the genomes added in 0.17; frozen scorer); docs/benchmark.md, the
+  README's numbers and benchmark/results.tsv come from that replay. No call moved, appeared or
   disappeared: the only changes are 155 calls raised from `low` to `medium`. Development genomes: right calls 3,514 to
   3,514, `medium` and right 709 to 848, confident errors 76 to 78. The two new confident errors are one chromosome,
   *P. falciparum* NC_037281.1 (an AT-trough call that was wrong and `low` before), in its FASTA run and in its run with
@@ -17,7 +18,12 @@ or `medium`.
   with randomized Hi-C, which keep their real FASTA), and CpG on one call each of human CHM13 and the siamang (2 of 2).
   The 77 runs with gene models give the calls of 0.19.3 but for those two. Randomized data raised no call, and no
   holocentric genome gained one. On the panel (no truth) 4 *Malus toringoides* calls rise from `low` to `medium`
-  (`rep_only`). *Coffea arabica* now has 22 chromosomes, not 23 (next entry), and was run anew.
+  (`rep_only`). *Coffea arabica* now has 22 chromosomes, not 23 (next entry), and was run anew: its 22 calls are those
+  of 0.19.3. Over every genome with truth, each with its fullest inputs, `medium` calls are right 185 of 207 times (169
+  of 191 with 0.19.3) and `low` 197 of 260 (213 of 276).
+- **Held-out genomes, run once more to report the release.** Frog (*X. tropicalis*) and Japanese quail: call tables
+  identical to 0.19.3's (0 of 10 and 22 of 33 right). Malayan tapir: 21 of 25 right as before, two right `low` calls
+  raised to `medium` by `cpg_dip`. Nothing in 0.20 was tuned to them.
 - **Chromosome set: scaffolds are told by their names, and a tail of tiny sequences is cut.** An assembly usually names
   its chromosomes one way and its unplaced scaffolds another (GenBank `CM...` and `JA...`, RefSeq `NC_` and `NW_`). A
   name stem (the name up to its first digit) shared by at least two sequences, carried by none of the sequences that hold
