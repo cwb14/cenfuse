@@ -4,6 +4,55 @@ What changed for users in each release, newest first, with the benchmark headlin
 [docs/benchmark.md](docs/benchmark.md). A *chromosome-run* is one chromosome in one benchmark run; *confident* = `high`
 or `medium`.
 
+## 0.20.0 (2026-12-18)
+
+- **Benchmark of 0.20.** Every run of the 0.19.3 release was replayed with the 0.20 code on its stored searches (318
+  benchmark runs, 106 panel runs and the 40 runs of the genomes added in 0.17; frozen scorer). No call moved, appeared or
+  disappeared: the only changes are 155 calls raised from `low` to `medium`. Development genomes: right calls 3,514 to
+  3,514, `medium` and right 709 to 848, confident errors 76 to 78. The two new confident errors are one chromosome,
+  *P. falciparum* NC_037281.1 (an AT-trough call that was wrong and `low` before), in its FASTA run and in its run with
+  randomized Hi-C. Genomes added in 0.17: right calls 382 to 382, `medium` and right 96 to 110 (*C. deuterogattii*, 14 of
+  14), confident errors 25 to 25. Of the 141 development calls raised, 139 are right: AT troughs and repeat-density peaks
+  on *C. neoformans* (two assemblies), *Chlorella*, *M. sympodialis* and *P. falciparum* (137 of 139, 50 of them in runs
+  with randomized Hi-C, which keep their real FASTA), and CpG on one call each of human CHM13 and the siamang (2 of 2).
+  The 77 runs with gene models give the calls of 0.19.3 but for those two. Randomized data raised no call, and no
+  holocentric genome gained one. On the panel (no truth) 4 *Malus toringoides* calls rise from `low` to `medium`
+  (`rep_only`). *Coffea arabica* now has 22 chromosomes, not 23 (next entry), and was run anew.
+- **Chromosome set: scaffolds are told by their names, and a tail of tiny sequences is cut.** An assembly usually names
+  its chromosomes one way and its unplaced scaffolds another (GenBank `CM...` and `JA...`, RefSeq `NC_` and `NW_`). A
+  name stem (the name up to its first digit) shared by at least two sequences, carried by none of the sequences that hold
+  half the assembly, and tenfold shorter in the median, is now left out of the chromosome set. Where no length gap
+  separates chromosomes from scaffolds and most of the set's sequences each hold under 0.1% of the assembly
+  (`MIN_CHROM_SHARE`), only the larger ones stay, and cenfuse warns and asks for a chromosome list. On 565 VGP assemblies
+  with NCBI's chromosome lists (held-out genomes left out), 0.19.3 kept 15,532 scaffolds as chromosomes in 142 assemblies;
+  0.20 keeps 13, misses the same 541 of 14,901 chromosomes, and makes no assembly worse (exact sets 343 to 405). Two
+  assemblies stay partly wrong and now warn (*Peromyscus*, *Pipistrellus*). A `GENOME.chromosomes.txt` list still decides
+  when given. A satellite folder made on another chromosome set stops with a message and needs `--force satellite`, as
+  before.
+- **A tested AT trough or repeat-density peak alone is `medium`.** A chromosome that only an AT trough or a
+  repeat-density peak places was `low` by design. It is now `medium` where the line's one-per-chromosome test reached
+  P ≤ 0.01: every `rep_only` call (the test runs at that level), and an `at_only` call where the troughs' test reached it
+  and the deepest trough itself placed the call (not `at_interior`). The user's decision on future.md #80. Small
+  AT-rich or repeat-poor genomes (fungi, algae, *Plasmodium*) now get confident calls from the FASTA alone.
+- **CpG can raise a `low` call to `medium`** (`cpg_dip`). Where the CpG gate passes, a `low` sequence call that no line
+  points away from becomes `medium` when its own arrays pass the positional dip test and no other array of the chromosome
+  holds a CDR-like dip. Never `high`, and CpG still never moves a call or chooses between arrays. `rule` and `flags` read
+  `cpg_dip`, `support` lists `cpg`. The gate's references now fall back to every call where there are too few `high`
+  and `medium` ones, so genomes whose calls are mostly `low` can be tested. Evidence, on six vertebrates with CENP-A truth
+  (bonobo, chimpanzee, Bornean orangutan, horse, chicken, stickleback): of calls forced to `low`, 26 of 26 raised were
+  right; of 67 calls put on a wrong array on purpose, none was raised; with the methylation shifted along the chromosome,
+  0 of 440. No plant supports the rule yet (*Arabidopsis* fails the gate).
+- **The satellite search holds its hits in less memory.** Hits were kept as Python rows until the whole genome was
+  searched. They are now packed into typed arrays as each search returns, without the hits that can never count
+  (neither significant alone nor a whole copy, and not in a stretch two chunks share), and a chromosome's hits are freed
+  once resolved. The tables are the same byte for byte (*Arabidopsis*, rice, chicken, short-beaked echidna). On the
+  echidna (171.5 M hits reported, 0.7 M kept; 24 threads) the peak fell from 97.9 GB to 48.3 GB, in the same time (3 h
+  12 min against 3 h 18 min). Genomes with few reported hits barely change (chicken, 4.7 M hits: 53.1 GB before, 51.4 GB
+  after).
+- **Tried for 0.20 and not kept: gene models that only narrow the subtelomere** (future.md #89). It made pig's largest
+  satellite family eligible and cost 10 right confident pig calls and 2 horse calls in the runs with genes, so 0.20
+  keeps 0.19.3's gene rules.
+
 ## 0.19.3 (2026-12-02)
 
 - **Benchmark of 0.19.1-0.19.3.** Every run of the 0.19.0 release was redone with 0.19.3 (318 benchmark runs, 106 panel runs

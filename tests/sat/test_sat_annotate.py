@@ -4,6 +4,7 @@ import re
 import time
 from types import SimpleNamespace
 
+import numpy as np
 import pandas as pd
 import pytest
 
@@ -240,17 +241,18 @@ def _stand_ins(monkeypatch, tmp_path, search_one, chunks=4):
 
 def test_search_collects_hits_in_submission_order(monkeypatch, tmp_path):
     """Searches finish in any order, but their hits are collected in submission order (chunk by chunk, model by
-    model) as ex.map gave them: when two chunks find the same hit, duplicate removal keeps the first one. Here model
-    0 is the slowest, so it finishes last; the surviving duplicate must still be the one of (chunk 0, model 0)."""
-    from cenfuse.sat.annotate import search_genome
+    model) as ex.map gave them: when two chunks find the same hit, duplicate removal keeps the first one. Here chunk 0
+    is the slowest, so it finishes last; the surviving copy of each model's hit must still be chunk 0's (score 0)."""
+    import cenfuse.sat.annotate as annotate
+    hmms, g, kw = _stand_ins(monkeypatch, tmp_path, lambda h: h)
 
-    def search_one(h):
-        time.sleep((3 - h.rank) * 0.02)
-        return h
-
-    hmms, g, kw = _stand_ins(monkeypatch, tmp_path, search_one)
-    hits = search_genome(hmms, g, 4, 1e-5, **kw)["c"]
-    assert hits.bitscore.tolist() == [0.0]
+    def rows(hits, mlen, c, off, scale):                      # the same place in every chunk, scored by the chunk
+        time.sleep(0.06 if off == 0 else 0)
+        i = hits[0].rank
+        return [(c, 100 + 200 * i, 150 + 200 * i, "+", hits[0].name, float(off), 1e-9, 1, 100, 100, 1.0)]
+    monkeypatch.setattr(annotate, "_rows", rows)
+    hits = annotate.search_genome(hmms, g, 4, 1e-5, **kw)["c"]
+    assert hits.bitscore.tolist() == [0.0] * 3 and hits.family.tolist() == ["m0", "m1", "m2"]
 
 
 def test_a_failed_search_stops_the_run_and_counts_no_work(caplog, monkeypatch, tmp_path):
@@ -504,3 +506,35 @@ def test_annotate_with_no_models_writes_a_cost_table_of_its_header(caplog, monke
         _annotate_one_sequence(tmp_path, test_params, out_cost=tmp_path / "c.tsv")
     assert (tmp_path / "c.tsv").read_text() == "\t".join(COST_COLS) + "\n"
     assert not [r for r in caplog.records if "search CPU" in r.getMessage()]
+
+
+def test_packed_hits_give_the_table_of_every_row():
+    """0.20 (future.md #61): hits that are neither significant alone nor whole copies are dropped search by search, outside
+    the stretches two chunks share, and the rest kept as records. The chosen hits are those of the full rows, in order,
+    with the same values and types, duplicates in the shared stretch included."""
+    from cenfuse.sat.annotate import MON_COLS, pack, significant, significant_packed
+    r = np.random.default_rng(5)
+    mlen, names, L = {"A": 40, "B": 171, "C": 900}, ["A", "B", "C"], 3_000_000
+    dropped = 0
+    for _ in range(60):
+        rows, parts, shared = [], [], (95_000, 105_000)
+        for lo, hi in ((0, 105_000), (95_000, 200_000)):
+            for code, f in enumerate(names):
+                job = []
+                for k in range(int(r.integers(0, 60))):
+                    s = int(r.integers(lo, hi - 1_000)) if r.random() < .6 else lo + 50 + int(k * mlen[f] * 1.02)
+                    a = int(r.integers(1, mlen[f] // 2)) if r.random() < .5 else 1
+                    b = mlen[f] if r.random() < .7 else int(r.integers(a, mlen[f] + 1))
+                    ev = float(10 ** r.uniform(-9, 3))
+                    job.append(("c", s, s + b - a + 1, "+-"[int(r.random() < .3)], f, float(r.uniform(5, 90)), ev, a, b, mlen[f],
+                                float(r.uniform(.6, 1))))
+                # a copy found in both chunks, with its own E-value in each (the first one found is the one kept)
+                job.append(("c", 99_000, 99_000 + 20, "+", f, 20.0, float(10 ** r.uniform(-7, 2)), 1, 20, mlen[f], .9))
+                rows += job
+                parts.append(pack(job, code, 1e-5, [shared]))
+        dropped += len(rows) - sum(map(len, parts))
+        want = significant(rows, L, 1e-5, 2.0)
+        got = significant_packed(parts, "c", names, mlen, L, 1e-5, 2.0)
+        pd.testing.assert_frame_equal(got, want)
+    assert dropped > 1_000 and list(got.columns) == MON_COLS
+    assert significant_packed([], "c", names, mlen, L, 1e-5, 2.0).empty

@@ -1,6 +1,6 @@
 # Future development
 
-Open problems after cenfuse 0.19.3, for developers. Each entry gives the problem, its evidence, what would settle it
+Open problems after cenfuse 0.20, for developers. Each entry gives the problem, its evidence, what would settle it
 (**Settle**) and where to start (**Code**). Entry numbers are stable (the code, tests and docs cite `future.md #N`); a closed
 entry keeps its number as one line under [Closed entries](#closed-entries). Release history: [CHANGELOG.md](../CHANGELOG.md).
 The next new entry is 90.
@@ -17,7 +17,7 @@ every arm rerun for a release, most replaying a stored satellite search (`--sate
 `benchmark/release.sh` that writes docs/benchmark.md). docs/constants.md is generated from the code (`python -m cenfuse.consts`):
 edit the code. Truth files, stored runs and analysis scripts live outside the repo under `$CENFUSE_BENCH_DATA`, one nested
 folder per release (v2-v7 = 0.1.0 development, v8 = 0.8, v9 = 0.9, v10 = 0.10.0, v10.1-v10.3 = 0.10.1, v10.4 = 0.11, v11 = 0.12,
-v12 = 0.13, v13 = 0.14, v14 = 0.15, v15 = the 0.16 CpG line, v16 = 0.16, v17-v18 = 0.17, v19 = 0.18, v20 = 0.19.0, v21 = 0.19.3); scripts are cited as `v14 bench/x.py`.
+v12 = 0.13, v13 = 0.14, v14 = 0.15, v15 = the 0.16 CpG line, v16 = 0.16, v17-v18 = 0.17, v19 = 0.18, v20 = 0.19.0, v21 = 0.19.3; 0.20's replay of the v21 runs is in `v0.20_dev` beside v2, not nested); scripts are cited as `v14 bench/x.py`.
 
 ## Rules for any change
 
@@ -53,7 +53,7 @@ Rabl axis about none). What remains needs a better
 line or more truth, not another rule over the same readouts: a calibrated family test (#76; 0.19 lets the family line act
 where it agrees with repeat density on most chromosomes, `fam_rep_pair`), a second line for LTR cores alone (#79) and
 for centromeres away from the main satellite (#78), and the leads of #45 (an array inside a core holding few of its
-elements: tested in 0.19, two criteria missed), #80 and #81.
+elements: tested in 0.19, two criteria missed) and #81 (#80 was decided and built in 0.20).
 
 0.17: on the 22 genomes added in 0.17, scored after 0.16.1's rules were fixed, `medium` calls were right 74% of the time against
 88% on the development genomes; their confident misses come from centromeres away from the genome's main satellite (#78) and
@@ -79,15 +79,15 @@ clusters (40 chromosome-runs where the second array is right) and yeasts' AT tro
 6. **#37, #38, #50**: the mammal misses (6 scored against other animals' ChIP or another caller).
 7. **#74, #76**: the repeat lines' genome-wide sort after reading runs on one thread (the reading is parallel since 0.18).
 8. **#63, #60, #65**: the remaining large functions; CI's first result.
-9. **#80** (the user's decision) and **#81**: confidence for a composition line alone; the family line tested against Hi-C.
+9. **#81**: the family line tested against Hi-C (#80, confidence for a composition line alone, was decided and built in 0.20).
 
 ## All entries
 
 Grouped by area below; each entry opens with its status.
 - **Open:** 2, 6, 16, 27, 28, 38, 41, 42, 43, 45, 48, 49, 50, 51, 54, 55, 57, 61, 70, 71, 72, 77, 78, 79, 81, 82, 86, 87, 88, 89.
 - **Partly done:** 1, 5, 8, 9, 10, 14, 15, 34, 35, 37, 39, 44, 46, 47, 52, 53, 56, 58, 60, 62, 63, 65, 66, 73, 76, 83, 84, 85.
-- **Built, unchecked by truth:** 30, 31, 32, 68, 74. **Waiting for data:** 4, 13, 22, 29. **User's decision:** 7, 80.
-- **Tested, not adopted:** 3, 40, 67, 75 ([below](#tested-not-adopted)). **Closed:** 11, 12, 17-21, 23-26, 33, 36, 59, 64, 69
+- **Built, unchecked by truth:** 30, 31, 32, 68, 74. **Waiting for data:** 4, 13, 22, 29. **User's decision:** 7.
+- **Tested, not adopted:** 3, 40, 67, 75 ([below](#tested-not-adopted)). **Closed:** 11, 12, 17-21, 23-26, 33, 36, 59, 64, 69, 80
   ([below](#closed-entries)).
 
 ## Benchmark, truth and validation
@@ -518,8 +518,17 @@ take away the family under the call.
   is what the *Fragaria* case asks of them. Genes could then never make a family more subtelomeric than the FASTA alone does.
   For the gene ratio, first see which genes the lost families' clusters hold. #88's quail idea (gene models for the VGP runs) was
   tried here, and the quail was not scored.
-- **Settle:** on development genomes with gene models and telocentric or acrocentric chromosomes (chicken, horse, mouse), no right
-  call lost, and the confident VGP calls lost beyond the outermost gene come back (rules 1-3). **Code:** `sat/classify.py`
+- **Tried in 0.20, not kept.** The idea above was built: with genes the subtelomere was the part of the terminal 5% beyond the
+  outermost gene, never more than the FASTA alone gives. On the 77 benchmark runs with gene models it lost 12 right confident
+  calls and fixed none of the losses it aimed at: 10 in pig (chromosomes 13-18, with every input and with FASTA and genes) and
+  horse CM128066.1 in the same two runs. Pig's largest family (97.8 Mb in 608 arrays, `Sscrofa_sat01_73`) has `subtel_frac`
+  0.99 under 0.19.3's rule and 0.28 under the narrowed one, so it became eligible, displaced the right calls at the chromosome
+  ends (`Sscrofa_sat05_336`) and, as the new dominant family, left other pig calls `low`. Horse gained 2 right calls and lost 2
+  per run; goat moved 10 calls, all still right. So the wide gene-free zone is what keeps pig's dispersed family out, and
+  narrowing it for birds breaks pig. 0.20 keeps 0.19.3's rule (a test pins it). A form that narrows the zone only for a family
+  that is not the genome's largest, or only where the family passes the one-per-chromosome test, was not tried.
+- **Settle:** on development genomes with gene models and telocentric or acrocentric chromosomes (chicken, horse, mouse, pig), no
+  right call lost, and the confident VGP calls lost beyond the outermost gene come back (rules 1-3). **Code:** `sat/classify.py`
   (`terminal_bp`, `near_end_sides`, `family_metrics`, `assign_roles`), `sat/params.py` (`max_subtel_frac`, `max_gene_ratio`,
   `subtel_frac_len`). Runs: the VGP batch's runs/cenfuse (no genes) and runs/cenfuse_genes (with genes; per-chromosome
   comparison in genes_vs_main.tsv).
@@ -1082,21 +1091,6 @@ reruns the 10,000-deal null per window size per chromosome (up to 200 x 9). Choi
 repeat window size, the methylation scan direction, the Hi-C engine's partner windows. First measure how many passes depend on one
 chromosome. **Code:** `loo.py`, `atline.scan_profiles`, `sat/karyotype.py`.
 
-### 80. A composition line alone stays `low` however often it is right
-
-User's decision (0.19). A trough or a repeat-density peak that places a chromosome nothing else places is `low` by design (design.md,
-AT troughs: AT-rich stretches of other kinds exist in every genome; `medium` only where Hi-C validated the troughs), though its
-genome's one-per-chromosome test passed at a calibrated level (AT: 3.9% of 3,336 GC-shuffled genomes at 0.05; repeat density
-1.3% of block shuffles at 0.01). In the 0.18.0 release runs `at_only` calls left `low` were right 79 of 83 times (*M. sympodialis*,
-*N. crassa*, *P. falciparum*, *V. dahliae*; added in 0.17: *C. deuterogattii* 14 of 14, *P. carinii* 14 of 17) and `rep_only`
-calls 67 of 67 (*C. neoformans*, *Chlorella*): better than the `medium` class (92% on the
-development genomes, 83% on the added ones). An LTR core alone is `medium` on a weaker record (#79). Raising them where the
-test passes at P ≤ 0.01 (the gate's level, at which repeat density already acts) would give *M. sympodialis*, *P. falciparum*,
-*C. deuterogattii*, both *C. neoformans* and *Chlorella* confident calls from the FASTA alone (1 more confident error, in
-*P. falciparum*); *V. dahliae* (P 0.0104) sits at that level. It rests on 8 genomes, 2 of them not seen while the lines were
-made, and changes what `low` means for a whole class of genomes, so it waits for the user. **Code:** `fuse.py`
-(`_confidence`), `atline.py`, `repline.py`.
-
 ### 81. The repeat-family line tested against Hi-C
 
 Open (0.19, a lead). The family windows are tested against Hi-C's prior-free peaks and cis extremes in every run with Hi-C
@@ -1151,8 +1145,17 @@ and its specificity rests on rotated tracks and one plant.
   quarter, a half) still passes the gate, though moves drawn per chromosome pass on 0.05% of simulated genomes; Fisher's method
   assumes the chromosomes' P values independent. Lead: a gate calibrated against moves shared by all chromosomes.
 - **A perturbation**: CHM13 clones whose methylation was changed by dox moved CENP-A (PRJNA1270043, fiber-seq and DiMeLo-seq).
+- **CpG raises `low` calls since 0.20** (`cpg_dip`), on vertebrate evidence only. A `low` sequence call nothing contests, whose
+  own arrays pass the positional test while no other array of the chromosome holds a CDR-like dip, is `medium`; the gate's
+  references fall back to every call where `high` and `medium` ones are too few. On the six development vertebrates with CENP-A
+  truth in the VGP batch (bonobo, chimpanzee, Bornean orangutan, horse, chicken, stickleback), calls forced to `low` and then
+  raised were right 26 of 26 times, calls put on a wrong array on purpose were raised 0 of 67 times, and with the track
+  shifted along the chromosome 0 of 440. In the benchmark replay it raised 2 calls (CHM13, siamang), both right. With the
+  rule the VGP batch would raise 366 `low` calls in 74 genomes, which no truth checks. No plant: *Arabidopsis* fails the gate.
+  The shared-move weakness of the gate (above) applies to this rule too.
 - **Settle:** kinetochores within 50 kb of the HGSVC3 CDRs; a mouse HiFi 5mC track fails the gate; in the perturbed clones the
-  called kinetochore follows CENP-A; rotated controls silent. **Code:** `cdr.py`.
+  called kinetochore follows CENP-A; rotated controls silent; `cpg_dip` calls right at `medium`'s rate on a plant and on a
+  vertebrate outside the six. **Code:** `cdr.py` (`Chrom.supports`), `fuse.py` (`_cpg_supports`).
 
 ### 73. The CpG test in wide calls
 
@@ -1173,12 +1176,20 @@ Mb) in 12 assemblies, and extra sequences dilute the prevalence tests (on the li
 *Malus toringoides* moves 19 calls). It also drops a dot chromosome alone after a tenfold gap (*D. melanogaster* chr4 without the Y),
 dots before a tapering scaffold tail (a simulated 37-chromosome bird karyotype keeps 31), and small chromosomes spanning a tenfold
 range; it keeps organelles (yeast's mitochondrion, NC_001224.1, enters every *S. cerevisiae* denominator). MAX_CHROMOSOMES 50 (a
-warning) and MAX_SEQUENCES 5,000 (no one-per-chromosome test) express one concept 100-fold apart. Complete molecules left out
+warning) and MAX_SEQUENCES 5,000 (no one-per-chromosome test) express one concept 100-fold apart. **0.20** leaves out sequences named like unplaced
+scaffolds (a name stem of two or more sequences that none of the sequences holding half the assembly has, tenfold shorter in the
+median) and, where no length gap exists and most of the set's sequences hold under 0.1% of the assembly each, keeps only the
+larger ones with a warning. On 565 VGP assemblies with NCBI's chromosome lists (held-out genomes left out) scaffolds kept as
+chromosomes fall from 15,532 in 142 assemblies to 13, the chromosomes missed stay 541 of 14,901, exact sets rise from 343 to
+405, and no assembly is worse. Still wrong: assemblies whose scaffolds are named like chromosomes or as long as them
+(*Peromyscus*, *Pipistrellus*; both now warn and need a chromosome list), the 541 missed chromosomes (bird microchromosomes and
+dots below the gap), and every case above that names give no help with. A cutoff by length alone was tried first and missed
+2,102 real chromosomes (design.md, Choices tested and rejected). Complete molecules left out
 (telomere arrays at both ends) are named (`left_out_telomeric`), never added; it fired in none of the 0.15 release runs and cannot
 act without a telomere unit (#56). **Settle:** large scaffolds kept without a telomere, centromere-like array or genes flagged; an
 organelle test from the sequence (the organelle rRNA context `rdna.py` reads, or size and copy number); the 121 lists, *D.
 melanogaster*, bird karyotypes and the simulated karyotypes as regression tests, the rule's 383 assemblies unchanged. **Code:**
-`inputs.py` (`chromosome_set`, `left_out`), `meth/track.py` (`chromosome_count`).
+`inputs.py` (`chromosome_set`, `scaffold_names`, `tiny_tail`, `left_out`), `meth/track.py` (`chromosome_count`).
 
 ### 56. Telomeres and rDNA arrays the benchmark does not count
 
@@ -1324,7 +1335,7 @@ about 1% of FasTAN's array cuts differ (a warning only): measure what that does 
 
 ### 61. Memory
 
-Open. The satellite search holds about one workspace per thread (about 2 GB for 2-kb units) with no cap, so `-t 32` on a 64-GB
+Partly done (0.20: the raw hits, below). The satellite search holds about one workspace per thread (about 2 GB for 2-kb units) with no cap, so `-t 32` on a 64-GB
 node can be killed. Peaks reach 74 GB (rhesus, 12 threads), well above 12 workspaces, unexplained; the 13 tomatoes (0.8-1.2 Gb, 16
 threads) peaked at 7-46 GB, so genome size and threads do not set it. The CHG line holds about threads × 1-2 GB; the 3D
 feature-class test builds dense N × N matrices and is skipped above 15,000 bins. Tried: [Tried and set
@@ -1338,11 +1349,17 @@ short-beaked echidna (GCF_015852505.1, 2.2 Gb) reported 171.5 M raw hits and kep
 264 bytes (measured with `tracemalloc`), so the raw rows alone come to about 45 GB of the run's 106-GiB peak (24 threads, 2 h 43
 min). Fewer threads did not help. The run was killed at its memory limit with 29 threads (55 GB), 17 (85 GB) and 8 (91 GB, 60%
 through the search). The rhesus peak may be the same cost (not checked). The v4-v5 trial of freeing hit rows ([Tried and set
-aside](#tried-and-set-aside-not-in-designmd)) was measured when per-search pipelines held most of the memory. **Idea.** Run
-`significant`, `drop_multimer_hits` and `resolve_overlaps` on each chromosome as soon as its last chunk is collected (all three
-work per chromosome, so the output is unchanged), and keep rows in typed arrays rather than tuples. The peak would then follow the
-largest chromosome's raw hits, not the genome's. **Settle:** identical monomer and array tables on the stored genomes, and the
-echidna's peak measured again.
+aside](#tried-and-set-aside-not-in-designmd)) was measured when per-search pipelines held most of the memory. **0.20.** Each search's hits are packed into a typed array as it returns (53 bytes a hit against about 264), without the hits
+that can never count: neither significant alone nor a whole copy, the only hits `run_significant` returns or reads, unless
+they touch a stretch two chunks share, where the first of two duplicates must stay. A chromosome's hits are freed once
+resolved. Monomer and array tables are the same byte for byte on *Arabidopsis*, rice, chicken and the echidna (annotate stage
+alone, lab server, `v0.20_dev` `c2_mem.py`). Echidna, 24 threads: peak 97.9 GB with 0.19.3 and 48.3 GB with 0.20, 3 h 18 min
+and 3 h 12 min. Genomes with few reported hits barely change (0.19.3 then 0.20: chicken, 4.7 M hits, 53.1 and 51.4 GB;
+*Arabidopsis* 7.0 and 7.2 GB; rice 0.60 and 0.54 GB), so the chicken's and probably the rhesus's peaks have another cause. Against the table the Anvil run stored, both
+codes on the lab server differ in the last digit of the E-value on 501 of 742,419 monomers (#60); the arrays are identical.
+**Still open:** what holds the echidna's remaining 48 GB and the chicken's 51 GB (not profiled; the per-thread workspaces
+are about 2 GB each), and resolving each chromosome as soon as its last chunk is collected, which would free a chromosome's
+packed hits before the genome is finished. **Settle:** a memory profile of the chicken search by stage.
 
 ### 62. Hi-C engine speed
 
@@ -1479,6 +1496,9 @@ folder (see Where things live; cenrep, cenhic: the engines' own projects).
 | `hic_disagrees_weak` (a validated peak elsewhere, too weak to move) as a contest | such calls right 37 of 39 `high`, 7 of 10 `medium` | v20 |
 | AT and repeat-density calls only where the chromosome's window ranks among the genome's N deepest (`first`) | calls off the deepest class right 30 of 32 | v20 (#77) |
 | a right call narrowed to its overlap with the lines that support it | the domain stays in the narrowed call: LTR core 87%, Hi-C 75% (plants) and 44% (animals, beside the arrays) | v20 (#37) |
+| a one-end (telocentric) rule: a family whose arrays sit at one end of most chromosomes is centromeric | the goat, sheep and horse chromosomes it reads right already have calls (0, 0 and 1 without one); under a sound null (pooled end satellites, the genome's own occupancy) 0 of 104 runs qualify; CpG dips on such arrays 40 of 217 against 30 of 227 elsewhere (P 0.15). Not built | v0.20_dev `c6_sim.py` |
+| gene models that only narrow the subtelomere | 12 right confident calls lost in pig and horse (#89) | v0.20_dev runs/d1 |
+| a repeat-density peak as a second witness for `low` satellite calls | measured, not built (the user's decision, 2026-12-17): `low` satellite calls right 265 of 496; where the peak overlaps the call 98 of 105 (74 of 80 without cotton), with the family window too 74 of 75; in the VGP batch the peak overlaps 1,401 of 7,180 `low` calls (20%, 8% by chance) | v0.20_dev `next_pairs.py`, `next_vgp.py` |
 | the array closest to its family model as the active one | *N. benthamiana*: 8 of 13 within 1 Mb of CENH3, as for the largest | v20 (#78) |
 
 ## Closed entries
@@ -1511,5 +1531,8 @@ One line each; the full text is in git history.
   an output-folder lock, atomic writes (design.md, Engineering notes); a changed search stage stops for `--force` by design.
 - **64. Constants without a reason in design.md.** 0.14: every module-level constant has a reason, enforced by
   tests/fuse/test_constants.py, and docs/constants.md is generated from the code; bare literals inside functions: #63.
+- **80. A composition line alone stays `low` however often it is right.** 0.20, the user's decision (2026-12-17): a `rep_only`
+  call, and an `at_only` call whose troughs' test reached P ≤ 0.01 and whose deepest trough placed it, is `medium`. Replay of
+  the 0.19.3 release: 153 calls raised, 151 right (*P. falciparum* NC_037281.1 wrong, in two runs).
 - **69. Why a null test could not be run.** 0.16: a null that ran but could not score a chromosome is flagged `null_degenerate` (P
   written NaN); only `null_untestable` (too few partner chromosomes) counts as a test the peak could not take.

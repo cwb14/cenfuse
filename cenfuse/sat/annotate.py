@@ -78,8 +78,8 @@ def run_significant(df: pd.DataFrame, L: int, evalue: float, gap_factor: float) 
     d = d.assign(_i=np.flatnonzero(whole)).sort_values(["family", "strand", "start"], kind="stable")
     s, e = d.start.to_numpy(), d.end.to_numpy()
     unit = d.model_len.to_numpy().astype(float)
-    key = (d.family.astype(str) + d.strand.astype(str)).to_numpy()
-    same = np.concatenate([[False], key[1:] == key[:-1]])
+    fam, strand = pd.factorize(d.family)[0], pd.factorize(d.strand)[0]
+    same = np.concatenate([[False], (fam[1:] == fam[:-1]) & (strand[1:] == strand[:-1])])
     reach = pd.Series(e).groupby(np.cumsum(~same)).cummax().to_numpy()         # furthest end so far in each key
     brk = ~same | np.concatenate([[True], s[1:] - reach[:-1] > gap_factor * unit[1:]])
     run = np.cumsum(brk)
@@ -106,6 +106,47 @@ def _rows(hits, mlen: dict, chrom: str, offset: int, scale: float) -> list:
             rows.append((chrom, offset + lo - 1, offset + hi, d.strand, fam, float(h.score), float(h.evalue * scale),
                          a.hmm_from, a.hmm_to, mlen[fam], _identity(a)))
     return rows
+
+
+# one hit kept in memory until its chromosome is complete: 53 bytes, against ~264 for a tuple of Python objects
+HIT = np.dtype([("start", "i8"), ("end", "i8"), ("plus", "?"), ("family", "i4"), ("bitscore", "f8"), ("evalue", "f8"),
+                ("hmm_from", "i4"), ("hmm_to", "i4"), ("identity", "f8")])
+
+
+def pack(rows: list, code: int, evalue: float, shared: tuple) -> np.ndarray:
+    """MON_COLS rows of one search (one family: code) as HIT records, in their order, without the hits that can never
+    count: neither significant alone nor a whole copy, the only hits run_significant can return or reads in a run. Such
+    a hit stays where it touches a stretch two chunks share (shared: the chunk's stretches), since of two duplicates the
+    first is the one kept (significant). So the result is the same, hit for hit, as with every row (VGP echidna: 171.5 M
+    rows reported, 0.7 M monomers; future.md #61)."""
+    a = np.array([(r[1], r[2], r[3] == "+", code, r[5], r[6], r[7], r[8], r[10]) for r in rows], HIT)
+    if not len(a):
+        return a
+    alone = np.log10(np.maximum(a["evalue"], 1e-300)) <= np.log10(evalue)
+    whole = a["hmm_to"] - a["hmm_from"] + 1 >= FULL_MONOMER_COV * rows[0][9]
+    twice = np.zeros(len(a), bool)
+    for lo, hi in shared:
+        twice |= (a["start"] < hi) & (a["end"] > lo)
+    return a[alone | whole | twice]
+
+
+def significant_packed(parts: list, chrom: str, names: list, mlen: dict, L: int, evalue: float,
+                       gap_factor: float) -> pd.DataFrame:
+    """significant() of one chromosome's packed hits (names: family of each code): the same table. Families and strands
+    stay codes until the hits are chosen."""
+    a = np.concatenate(parts) if parts else np.zeros(0, HIT)
+    df = pd.DataFrame({k: a[k] for k in ("start", "end")})
+    df["strand"] = pd.Categorical.from_codes(a["plus"].astype(np.int8), ["-", "+"])
+    df["family"] = pd.Categorical.from_codes(a["family"], names)
+    for k in ("bitscore", "evalue", "hmm_from", "hmm_to", "identity"):
+        df[k] = a[k]
+    df["model_len"] = np.array([mlen[f] for f in names], np.int64)[a["family"]]
+    del a
+    df = df.drop_duplicates(["start", "end", "strand", "family"])
+    df = df[run_significant(df, L, evalue, gap_factor)].reset_index(drop=True)
+    df = df.assign(chrom=chrom, strand=df.strand.astype(object), family=df.family.astype(object),
+                   hmm_from=df.hmm_from.astype(np.int64), hmm_to=df.hmm_to.astype(np.int64))
+    return df[MON_COLS]
 
 
 def significant(rows: list, L: int, evalue: float, gap_factor: float) -> pd.DataFrame:
@@ -275,9 +316,10 @@ def search_genome(hmms, genome, threads: int, evalue: float, chunk: int = ANNOT_
     conversion of its hits to rows) and the hits `_rows` kept. wall_s is the sum of the searches' own wall times: the
     time the threads were busy with the family, not the elapsed time of the run. Long models with a low-complexity tract are searched with
     that tract neutral (neutralize)."""
-    out = {c: [] for c in genome.chroms}
+    out, names = {c: [] for c in genome.chroms}, [h.name for h in hmms]
+    mlen = {h.name: h.M for h in hmms}
     if hmms:
-        mlen = {h.name: h.M for h in hmms}
+        code = {f: i for i, f in enumerate(names)}
         local = threading.local()
         hmms, tracts = neutralize(hmms)
         if tracts:
@@ -299,10 +341,16 @@ def search_genome(hmms, genome, threads: int, evalue: float, chunk: int = ANNOT_
             rows = _rows([tophits], mlen, c, s, scale)
             if h.name in tracts:
                 rows = whole_by_scoring_positions(join_split_copies(rows, tracts[h.name]), tracts[h.name])
-            return c, rows, (cpu, wall)
+            return c, pack(rows, code[h.name], evalue, shared[(c, s, e)]), len(rows), (cpu, wall)
 
         overlap = max(overlap, 2 * max(mlen.values()))
-        jobs = [(c, s, e, h) for c, s, e in _chunks(genome.chroms, chunk, overlap) for h in hmms]
+        chunks = list(_chunks(genome.chroms, chunk, overlap))
+        shared = {x: [] for x in chunks}                      # the stretches each chunk shares with its neighbors
+        for a, b in zip(chunks, chunks[1:]):
+            if a[0] == b[0] and b[1] < a[2]:
+                shared[a].append((b[1], a[2]))
+                shared[b].append((b[1], a[2]))
+        jobs = [(c, s, e, h) for c, s, e in chunks for h in hmms]
         progress = Progress(f"annotate: {genome.name}", sum(map(_search_work, jobs)))
         if cost is not None:                                  # every model has its totals, even one never searched
             cost.update({h.name: dict(model_len=h.M, searches=0, cpu_s=0.0, wall_s=0.0, hits=0) for h in hmms})
@@ -315,13 +363,13 @@ def search_genome(hmms, genome, threads: int, evalue: float, chunk: int = ANNOT_
             if not fut.cancelled() and fut.exception() is None:
                 progress.add(_search_work(job))
                 if cost is not None:
-                    _, rows, (cpu, wall) = fut.result()
+                    _, _, n_rows, (cpu, wall) = fut.result()
                     with cost_lock:
                         total = cost[job[3].name]
                         total["searches"] += 1
                         total["cpu_s"] += cpu
                         total["wall_s"] += wall
-                        total["hits"] += len(rows)
+                        total["hits"] += n_rows
 
         step, t0 = max(1, len(jobs) // 20), time.time()
         with ThreadPoolExecutor(max(1, threads)) as ex:
@@ -331,17 +379,18 @@ def search_genome(hmms, genome, threads: int, evalue: float, chunk: int = ANNOT_
                 futs[-1].add_done_callback(partial(account, job))
             try:
                 for i in range(1, len(jobs) + 1):             # collected in submission order, as ex.map gave them
-                    c, rows, _ = futs.popleft().result()
-                    out[c].extend(rows)
+                    c, rows, *_ = futs.popleft().result()
+                    if len(rows):
+                        out[c].append(rows)
                     if i % step == 0 or i == len(jobs):       # finer progress with -v
                         log.debug(f"annotate: {genome.name}: {i:,}/{len(jobs):,} searches ({time.time() - t0:.0f} s)")
             finally:
                 for fut in futs:                              # after an error, as ex.map did: do not run the rest
                     fut.cancel()
         release_pipeline()
-    return {c: resolve_overlaps(drop_multimer_hits(significant(r, max(genome.chroms[c], ref_len), evalue, gap_factor),
-                                                   evalue=evalue))
-            for c, r in out.items()}
+    return {c: resolve_overlaps(drop_multimer_hits(significant_packed(out.pop(c), c, names, mlen, max(genome.chroms[c], ref_len),
+                                                                      evalue, gap_factor), evalue=evalue))
+            for c in list(out)}                               # popped: a chromosome's hits are freed once resolved
 
 
 def _union(s: np.ndarray, e: np.ndarray):
