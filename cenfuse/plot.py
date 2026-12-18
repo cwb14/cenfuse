@@ -1114,9 +1114,10 @@ def _how(lg: _Legend) -> list:
         f"centromere that Hi-C moved or "
         f"placed is medium, high with a second signal at its place, and low where only the flank contact, a weaker "
         f"Hi-C peak or untested Hi-C placed it (medium with an agreeing trough or repeat peak) or one of two rules "
-        f"shaped on a single genome did (cis_trans_pair, cis_end_pair). One placed from the DNA alone, by an AT-rich "
-        f"trough, repeat density or a repeat-family cluster, is low, a trough medium where troughs and Hi-C agree "
-        f"across the genome. High is drawn black, medium gray and low open (dashed in the close-ups).")
+        f"shaped on a single genome did (cis_trans_pair, cis_end_pair). One placed from the DNA alone is medium by "
+        f"repeat density or by an AT-rich trough whose test over the genome passed at 0.01 or agrees with Hi-C across "
+        f"the genome, and low by any other trough or by a repeat-family cluster. High is drawn black, medium gray and "
+        f"low open (dashed in the close-ups).")
     out.append(
         f"**How each centromere was placed.** The italic sentence over each close-up names what placed the centromere "
         f"and what agrees. *Satellite, {cl} and Hi-C agree* keeps it on its satellite array, *Satellite array alone* "
@@ -1130,9 +1131,11 @@ def _how(lg: _Legend) -> list:
         f"rep_pair). *Placed by two Hi-C measures* needs flank contact and contact with other chromosomes to agree "
         f"(cis_trans_pair, cis_end_pair), or arms that fold back or align at the place Hi-C alone singles out "
         f"(fold_pair, align_pair). An AT-rich trough, alone or with that place, repeat density or a repeat-family "
-        f"cluster places a centromere where nothing else does, the last two as leads (at_only, at_denovo_pair, "
+        f"cluster places a centromere where nothing else does, the last as a lead (at_only, at_denovo_pair, "
         f"rep_only, fam_only); a repeat-family cluster also takes the place of an unsure satellite call that lies far "
-        f"from it, still as a lead (fam_over_low); and *No centromere called* leaves none (none). After the semicolon "
+        f"from it, still as a lead (fam_over_low); and *No centromere called* leaves none (none). A low call that "
+        f"nothing contests becomes medium where CpG methylation dips on its own arrays and on no other array "
+        f"(cpg_dip). After the semicolon "
         f"come the trusted "
         f"signals that point elsewhere, with the gap to their place, and those that contest the centromere "
         f"without moving it lower its confidence (hic_offset, fold_offset, align_offset, hic_denovo_offset, "

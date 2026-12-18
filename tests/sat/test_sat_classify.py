@@ -213,9 +213,10 @@ def test_subtelomere_is_beyond_the_outermost_gene():
     assert terminal_bp([(0, 9_000)], L, P, mids) == 9_000                              # before the first gene
     assert terminal_bp([(27_040_000, 27_100_000)], L, P, mids) == 60_000               # after the last gene
     assert terminal_bp([(25_974_330, 26_073_822)], L, P, None) == 99_492               # no genes: 5% end zone
-    late = np.array([6_000_000, 20_000_000])                                           # a gene-free arm, longer than the zone
-    assert terminal_bp([(3_000_000, 3_100_000)], L, P, late) == 0                      # genes never widen it (0.20)
-    assert terminal_bp([(100_000, 200_000)], L, P, late) == terminal_bp([(100_000, 200_000)], L, P, None) == 100_000
+    # a gene-free arm longer than the end zone is subtelomere to its first gene. 0.20 tried the zone alone (future.md #89):
+    # pig chromosomes 13-18 then took a satellite 1.3-33 Mb from the end in place of the centromeric one (5 right calls lost)
+    late = np.array([6_000_000, 20_000_000])
+    assert terminal_bp([(3_000_000, 3_100_000)], L, P, late) == 100_000 and terminal_bp([(3_000_000, 3_100_000)], L, P, None) == 0
 
 
 def test_acrocentric_satellite_can_be_centromeric():

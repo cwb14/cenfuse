@@ -49,24 +49,28 @@ def end_zone(L: int, p) -> int:
 
 
 def terminal_bp(iv, L: int, p, mids=None) -> int:
-    """bp of iv in the subtelomeres: the terminal subtel_frac_len at each end, and with >= 2 gene loci on the sequence only
-    its part beyond the outermost gene. A gene beyond an array tells it from a subtelomeric repeat even next to an end
-    (Fragaria x ananassa Chr1D: CENH3-bound Type II array 1.0 Mb from the end, 5 genes beyond it). The lack of one tells
-    nothing: a telocentric or acrocentric chromosome has no gene beyond its centromere either, so since 0.20 genes never
-    widen the zone (future.md #89)."""
-    z = end_zone(L, p)
-    lo, hi = z, L - z
+    """bp of iv in the subtelomeres: the stretch between each chromosome end and its outermost gene (the textbook
+    subtelomere). A centromere has a gene-bearing arm on both sides even next to an end (Fragaria x ananassa Chr1D:
+    CENH3-bound Type II array 1.0 Mb from the end, 5 genes beyond it); subtelomeric repeats have none beyond them,
+    whether at one end or both (rice TrsC, Solanum 182-bp blocks). Without >= 2 gene loci on the sequence: the
+    terminal subtel_frac_len at each end."""
     if mids is not None and len(mids) >= 2 and mids[0] < mids[-1]:
-        lo, hi = min(lo, int(mids[0])), max(hi, int(mids[-1]))
+        lo, hi = int(mids[0]), int(mids[-1])
+    else:
+        z = end_zone(L, p)
+        lo, hi = z, L - z
     return clipped_bp(iv, 0, lo) + clipped_bp(iv, hi, L)
 
 
-def near_end_sides(iv, L: int, p) -> tuple:
-    """(left, right) bp of iv within the terminal end zone at each chromosome end, whatever the genes. Gene models can
-    reach into a subtelomere (Solanum acaule SG3 183-bp blocks), so a gene-bounded array this close to an end is
-    ambiguous position evidence, not direct evidence of an interior locus."""
+def near_end_sides(iv, L: int, p, mids=None) -> tuple:
+    """(left, right) bp of iv near each chromosome end: in the subtelomere (terminal_bp) or within the terminal end
+    zone. Gene models can reach into a subtelomere (Solanum acaule SG3 183-bp blocks), so a gene-bounded array
+    this close to an end is ambiguous position evidence, not direct evidence of an interior locus."""
     z = end_zone(L, p)
-    return clipped_bp(iv, 0, z), clipped_bp(iv, max(z, L - z), L)
+    lo, hi = z, L - z
+    if mids is not None and len(mids) >= 2 and mids[0] < mids[-1]:
+        lo, hi = max(lo, int(mids[0])), min(hi, int(mids[-1]))
+    return clipped_bp(iv, 0, lo), clipped_bp(iv, max(lo, hi), L)
 
 
 def interval_gap(a, b) -> int:
@@ -114,8 +118,9 @@ def family_metrics(arrays: pd.DataFrame, chroms: dict, genes, p, fam_info=None, 
                    tandem: dict = None):
     """fam_info: {fam: {superfamily, length, rdna}} from the families stage (optional). A family with most of its bp in
     subtelomeres (terminal_bp) is subtelomeric. subtel_vote: {fam: (genomes where it is subtelomeric, genomes that
-    carry it)} over the complex. Position evidence has three grades. Interior (most bp outside the terminal end zones) is direct evidence and is never overruled. Terminal
-    (in an end zone with no gene beyond) and near-end (gene-bounded but in the end zone, near_end_sides) are ambiguous: a
+    carry it)} over the complex. Position evidence has three grades. Interior (most bp away from both ends: neither
+    beyond the outermost genes nor in the terminal end zone) is direct evidence and is never overruled. Terminal
+    (beyond the outermost genes) and near-end (gene-bounded but in the end zone, near_end_sides) are ambiguous: a
     truncated assembly end or gene models reaching into a subtelomere. Such a family is subtelomeric here only if it
     is terminal in at least half of the genomes. Cases: Populus clone 741 chr14A/14D (terminal in 1 genome: kept);
     the RRCC radish subgenome, whose centromeres all end their chromosomes, does not make CL1 subtelomeric in the
@@ -150,7 +155,7 @@ def family_metrics(arrays: pd.DataFrame, chroms: dict, genes, p, fam_info=None, 
             bp += bpc
             gc = genes.get(c) if genes else None
             subtel += terminal_bp(iv, chroms[c], p, gc)
-            sides = near_end_sides(iv, chroms[c], p)
+            sides = near_end_sides(iv, chroms[c], p, gc)
             near += min(bpc, sum(sides))
             end_chroms += max(sides) >= p.chrom_min_bp            # a terminal block at either end
             both_chroms += min(sides) >= p.chrom_min_bp           # ... and at both ends

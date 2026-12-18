@@ -84,7 +84,7 @@ same set.
 | competing cluster | see the terms above → two levels lower; reported in `seq_alt_*` | which array holds the kinetochore is not in the sequence (mouse: the major satellite outweighs the CENP-A minor satellite) |
 | chain of partial hits | a concentrated family under half tandem and under half whole is no satellite: a call with under 20 kb of real satellite on it is `partial_chain`, `low`, at most `medium` where a core of a decisive signature (or of a lineage the family is not made of) overlaps it; a narrower strong core inside narrows it (`chain_to_core`) | one tandem copy of a retrotransposon can found a family of its fragments (*Glycine dolichocarpa*) |
 | honesty cap | centromeric families exist, none dominates, no decisive CRM signature → satellite calls `low` (`no_dominant_satellite`), except those an LTR core agrees with | satellite evidence alone cannot tell a centromeric array from an interstitial one |
-| genes | families whose main clusters hold ≥ half the genome's gene density are vetoed; subtelomeric = in the terminal 5% with no gene beyond (since 0.20; before, everything beyond the outermost gene, however far from the end); a call denser in genes than its chromosome is flagged `gene_rich` | potato from the FASTA: 2/11 right, with genes 4/11 |
+| genes | families whose main clusters hold ≥ half the genome's gene density are vetoed; subtelomeric = beyond the outermost genes; a call denser in genes than its chromosome is flagged `gene_rich` | potato from the FASTA: 2/11 right, with genes 4/11 |
 
 ## One locus per chromosome: a test of the satellite line (`sat/karyotype.py`)
 
